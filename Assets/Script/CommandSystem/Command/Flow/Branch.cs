@@ -10,6 +10,8 @@ public sealed class Branch : CommandContext
 
     [SerializeReference] private CommandCondition condition;
 
+    public CommandCondition Condition => condition;
+
     public override CommandContextType CommandContextType => CommandContextType.Branch;
     public override int OutputPortCount => 2;
 

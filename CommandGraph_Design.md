@@ -1,6 +1,6 @@
 # CommandSystem 그래프 노드 에디터 설계 (UI Toolkit 직접 구현 + 분기·병렬 런타임)
 
-> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **1단계(런타임) 구현 완료, 2단계 대기** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
+> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **2단계(편집용 데이터와 Export) 구현 완료, 3단계 대기** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
 1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
@@ -17,7 +17,7 @@
 | 단계 (10장) | 상태 | 비고 |
 |---|---|---|
 | 1. 런타임 | 완료 (2026-11-28) | 스모크 20/20 통과(`AgentScripts/CommandGraphSmoke.cs`). 범위 추가: `GameManager.LoadScene` (9.2-4) |
-| 2. 편집용 데이터와 Export | 대기 | |
+| 2. 편집용 데이터와 Export | 완료 (2026-11-29) | 스모크 Edit 22/22, Play 2/2(`AgentScripts/CommandGraphExportSmoke.cs`), 1단계 스모크 회귀 통과. 결정 9.3 |
 | 3. 에디터 골격 | 대기 | |
 | 4. 편집 기능 | 대기 | |
 | 5. 복사/붙여넣기·스타일·디버그 | 대기 | |
@@ -46,6 +46,7 @@
 | `Editor/CommandContextContainerEditor(.Impl).cs` | 2~3단계에서 그래프 열기 인스펙터로 교체, 6단계에서 정리 |
 | 범위 밖 수정(승인됨) | `Assets/Script/Scene/SceneInstance.cs` (6장 `SceneInstance` 수정 사항) |
 | 범위 밖 수정(승인됨, 1단계 중 추가) | `Assets/Script/Manager/GameManager.cs` (`LoadScene` 추가), `Assets/Script/Scene/Title.cs` (`GameManager.LoadScene` 사용) — 9.2-4 |
+| 2단계 신규 파일 (`Editor/Graph/`) | `Data/`(`CommandGraph`, `CommandGraphNode`, `CommandGraphEdge`, `CommandGraphVariable`), `CommandGraphAnalysis`(구조 분석·짝 추론, 검증기·Exporter 공용), `CommandGraphValidator`(+ `CommandGraphIssue`, `CommandGraphValidationResult`), `CommandGraphExporter`, `CommandGraphSaveHook`, `CommandGraphBuildCheck`, `CommandGraphEditor`(임시 인스펙터). 런타임 수정: `Branch.Condition` getter |
 | 1단계 신규 파일 | `Graph/CommandGraphData.cs`, `Runtime/`(`CommandGraphRunner`, `CommandExecution`, `CommandContextState`, `CommandGraphVariables`), `Condition/`(`CommandCondition`, `ConstantCondition`, `VariableCondition`), `Command/Flow/`(`Branch`, `Parallel`, `Join`, `End`), `Command/`(`SetVariable`, `WaitEnterScene`, `SavePoint`), `Progress/`(`ICommandProgressStore`, `CommandProgressRecord`, `JsonFileCommandProgressStore`) |
 | 범위 밖 변경(자동) | Addressables 설정 에셋: export 시 라벨 `CommandData` 지정(4.3) |
 
@@ -129,6 +130,15 @@
   - 그래프 창에 "export 필요" 상태를 표시한다.
 - export 된 데이터 에셋에 Addressables 라벨(예: `CommandData`)을 자동 지정한다. Addressables 에디터 API 사용.
 - `SerializeReference` 명령 객체는 그래프와 데이터가 같은 인스턴스를 공유하지 않도록 **깊은 복사**한다. `EditorJsonUtility` 왕복 등을 사용하며, 구현 시 중첩 managed reference 의 복사 동작을 확인한다.
+- **구현(2단계)**
+  - 깊은 복사 확인 결과(2026-11-29): `Object.Instantiate`, `EditorJsonUtility` 왕복, `EditorUtility.CopySerialized` 모두 중첩 managed reference 를 새 인스턴스로 만들고 객체 내부 공유 참조는 유지한다. Exporter 는 임시 데이터를 `Instantiate` 로 복제해 쓰고, 기존 에셋에는 `CopySerialized` 로 덮어쓴다.
+  - 데이터 위치: 그래프와 같은 폴더의 `{그래프이름}_Data.asset`. 이후 `exportTarget` 을 따라 같은 에셋을 덮어쓴다.
+  - Addressables: 그룹 `CommandData`(없으면 기본 그룹 스키마를 복사해 생성), 라벨 `CommandData`, 주소는 기본값(에셋 경로).
+  - 해시: 결과 데이터의 `SerializedProperty` 를 경로·값으로 이어 붙여 `Hash128` 로 계산한다. managed reference 는 rid 대신 타입 이름을 쓰므로 결정적이다(도메인 리로드 후에도 동일 확인). 노드 위치 등 편집 정보는 데이터에 없으므로 해시에 영향이 없다.
+  - `exportVersion` 은 **해시가 바뀔 때만** +1. 같으면 데이터를 건드리지 않는다(`UpToDate`).
+  - 변수 참조: 사본의 모든 `CommandVariableReference` 를 순회해 이름 → 타입별 인덱스를 채운다. 그래프 원본의 인덱스는 -1 그대로 둔다.
+  - 저장 훅은 저장 중이므로 Exporter 를 `saveAssets: false` 로 부르고, 데이터·Addressables 설정 경로를 저장 목록에 추가한다. 검증 오류가 있어도 그래프 저장은 막지 않는다(에러 로그).
+  - 빌드 전 검사는 `BuildFailedException` 으로 빌드를 중단한다(Unity 의 공식 중단 경로라 예외 사용). 메뉴 `Utilities/Command Graph/Export All`, `Check Export State` 제공.
 
 ### 4.4 로드
 - `CommandSystem` 이 identifier → `CommandGraphData` 레지스트리를 보유한다.
@@ -377,6 +387,23 @@
 
 - 남은 질문: 없음. 구현 중 새로 생기는 결정 사항은 이 절에 추가하고 사용자에게 묻는다.
 
+### 9.3 2단계 결정 사항 (2026-11-29)
+| # | 질문 / 사안 | 결정 | 반영 위치 |
+|---|---|---|---|
+| 1 | export 데이터 위치·이름 | 그래프 옆 `{그래프이름}_Data.asset` | 4.3 |
+| 2 | Addressables 그룹 | `CommandData` 그룹 신설(기본 로컬 그룹 스키마 복사) | 4.3 |
+| 3 | `exportVersion` 증가 규칙 | 해시가 바뀔 때만 | 4.3 |
+| 4 | Parallel–Join 짝 결정 | **자동 추론**: 각 분기에서 처음 만나는 Join 의 합집합이 1개면 짝, 2개 이상이면 오류(모호), 0개면 짝 없음. 중첩 Parallel 은 재귀로 짝을 구한 뒤 그 Join 다음부터 탐색 | `CommandGraphAnalysis` |
+| 5 | (구현 세부, 보고) 짝 Join 의 `incomingCounts` | 들어오는 **연결 수가 아니라 연결된 Parallel 분기 수**를 넣는다. 분기 안에서 Branch 두 경로가 같은 Join 으로 들어가도 흐름은 1개이므로 연결 수를 쓰면 데드락. 짝 없는 Join 은 연결 수 | 4.2, Exporter |
+| 6 | (구현 세부, 보고) 짝 추론의 제약 | 병렬 구간 안에서 Branch 경로 합류용 Join 을 쓰면 "처음 만나는 Join" 이 여러 개가 되어 모호 오류가 난다. 구간 안에서는 합류 없이 각 경로를 짝 Join 으로 직접 연결한다 | 검증기 메시지 |
+| 7 | (구현 세부, 보고) 검증기 추가 항목 | 명령 인스턴스 공유, Branch 조건 없음, Bool 변수에 Add / 대소 비교, 짝 없는 중첩 Parallel 흐름이 바깥 Join 에 도착, Join 이 여러 Parallel 의 짝, Parallel 구간 순환 | 7장 |
+| 8 | (구현 세부, 보고) 스모크 정리 | 테스트가 만든 빈 `CommandData` 그룹·라벨은 Cleanup 에서 제거한다. 실제 첫 export 때 다시 만들어진다 | 13.3 |
+
+#### 2단계 편집 API 요약 (3·4단계 참고)
+- `CommandGraph`: `AddNode(context, position)` → id, `RemoveNode`, `Connect(from, port, to)`(기존 연결 교체), `Disconnect`, `AddVariable` / `RemoveVariableAt`, `FindNodeIndex` / `FindNodeOrNull`, 속성(identifier, 정책, `EntryNodeId`, `BeginCondition`, `ExportTarget`, `AutoExportOnSave`). **Undo 를 기록하지 않는 저수준 연산**이며, 4단계 `CommandGraphEditModel` 이 Undo 와 함께 감싼다. 노드 ID 는 1 부터(`NO_NODE = 0`).
+- `CommandGraphValidator.Validate(graph)` → `CommandGraphValidationResult`(issues, `HasError`, `Analysis`). 이슈는 nodeId 를 가지므로 3단계 노드 오류 표시에 그대로 쓴다.
+- `CommandGraphExporter`: `Export(graph, saveAssets, out result)` → Failed / UpToDate / Exported, `TryComputeHash`, `IsUpToDate`, `FindAllGraphs`, `ExportAll`.
+
 #### 1단계 런타임 API 요약 (다음 단계 참고)
 - `CommandSystem`: `OnEnterScene` / `NotifySceneStarted` / `OnExitScene`, `CreateNewCommandBehaviour(identifier)`, `ResetProgress`, `IsCompleted`, `RegisterGraphData`(로드 콜백·테스트), `IsSceneStarted`, `IsDataLoaded`, `ActiveRunnerCount`, `ProgressStore`, `COMMAND_DATA_LABEL = "CommandData"`.
 - `CommandContext`: `OutputPortCount`, `GetOutputPortName`, `CreateState`, `OnEnter/OnExit/OnStop(CommandExecution)`.
@@ -472,6 +499,7 @@
 | 2026-11-28 | `com.unity.pipeline` 1.0.1 설치(별도 커밋) | manifest 에 없어 unity-pipeline 연결 불가였음 |
 | 2026-11-28 | 구 Node/Container 는 필드만 유지, Once 는 완료 기록만 저장, 스모크 커밋 포함 | 9.2-1~3 |
 | 2026-11-28 | `GameManager.LoadScene` 추가로 `SceneInstance.Release` 호출 보장 | 9.2-4 |
+| 2026-11-29 | 데이터는 그래프 옆 `_Data`, 그룹 `CommandData`, 버전은 해시 변경 시만, Join 짝은 자동 추론 | 9.3-1~4 |
 
 ### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
 - 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.
@@ -485,6 +513,9 @@
 - `console get --level error` 는 과거 이력도 반환한다. 현재 에러 수는 `console status` 의 `groundTruth.consoleErrors` 로 판단한다.
 - Bash 에서 한글·따옴표가 많은 C# 을 heredoc 으로 쓰면 파싱에 실패한 적이 있다. 파일 작성은 Write 도구를 쓴다. 이 PC 에서는 `python` 실행이 불가했다.
 - 스모크 실행 순서: `Assets/Scenes/Title.unity` 를 연다 → `editor.playmode start` → Battle 의 `CommandSystem.IsSceneStarted` 가 true 가 될 때까지 대기 → `unity command script run --file AgentScripts/CommandGraphSmoke.cs --entry CommandGraphSmoke.Run --timeout 120`. 의도된 Assert 2개·Error 1개·Warning 1개가 나고, 12번(Battle 재로드)에서 11장의 `IngameSprite` 미해제로 `Asset Name: Icon/*.png` Assert 가 난다. 끝나면 Play Mode 종료 후 콘솔을 비우고 재컴파일로 에러 0 을 확인한다.
+- 2단계 Export 스모크 순서: Edit Mode 에서 `--entry CommandGraphExportSmoke.RunEdit` → Title 씬 Play Mode 진입 후 `RunPlay` → Play Mode 종료 후 `Cleanup`(테스트 에셋 `Assets/ScriptableObects/CommandSystem/_Smoke/` 와 빈 `CommandData` 그룹·라벨 제거). 파일: `AgentScripts/CommandGraphExportSmoke.cs`.
+- Addressables 설정 에셋에 `m_DisableWriteTypeTree: 0` 줄이 추가되는 diff 는 패키지 재직렬화로 생긴 것이다(커밋 대상 아님).
+- `capture editor_window --window Inspector` 는 Inspector 가 다른 대상에 고정되어 있으면 선택을 바꿔도 반영되지 않는다.
 - `script eval` 인자에 작은따옴표 문자열을 쓰면 C# 문자 리터럴로 해석되어 실패한다. 큰따옴표를 쓰고 셸 인자는 작은따옴표로 감싼다.
 - API 검사 스크립트는 리플렉션으로 Obsolete / Experimental 을 확인한다. 같은 방식으로 `unity command script eval --file <파일>` 을 실행하면 재검증할 수 있다. 스크립트는 Assets 밖에 둔다.
 

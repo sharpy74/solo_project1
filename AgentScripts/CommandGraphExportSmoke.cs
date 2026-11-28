@@ -1,0 +1,429 @@
+// CommandGraph 2단계(편집용 데이터와 Export) 스모크 테스트 (설계 문서 12장).
+// 1) Edit Mode: unity command script run --file AgentScripts/CommandGraphExportSmoke.cs --entry CommandGraphExportSmoke.RunEdit --timeout 120
+// 2) Title 씬 Play Mode 진입 후: --entry CommandGraphExportSmoke.RunPlay --timeout 60
+// 3) Play Mode 종료 후: --entry CommandGraphExportSmoke.Cleanup
+// 테스트 에셋은 Assets/ScriptableObects/CommandSystem/_Smoke/ 에 만들고 Cleanup 에서 지운다.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading.Tasks;
+using UnityEditor;
+using UnityEditor.AddressableAssets;
+using UnityEngine;
+
+public static class CommandGraphExportSmoke
+{
+    private const string FOLDER = "Assets/ScriptableObects/CommandSystem/_Smoke";
+    private const string GRAPH_PATH = FOLDER + "/SmokeGraph.asset";
+    private const string DATA_PATH = FOLDER + "/SmokeGraph_Data.asset";
+    private const int ID = 91001;
+
+    private static readonly StringBuilder REPORT = new StringBuilder();
+    private static int failCount;
+
+    // ---------- 도우미 ----------
+
+    private static T Set<T>(T target, string field, object value)
+    {
+        FieldInfo info = null;
+        for (Type type = target.GetType(); type != null && info == null; type = type.BaseType)
+        {
+            info = type.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        }
+        if (info == null) throw new Exception($"필드 없음: {target.GetType().Name}.{field}");
+        info.SetValue(target, value);
+        return target;
+    }
+
+    private static object Get(object target, string field)
+    {
+        FieldInfo info = null;
+        for (Type type = target.GetType(); type != null && info == null; type = type.BaseType)
+        {
+            info = type.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        }
+        return info.GetValue(target);
+    }
+
+    private static WaitForSeconds Wait(float second) => Set(new WaitForSeconds(), "second", second);
+    private static Parallel Par(int count) => Set(new Parallel(), "flowCount", count);
+    private static Join JoinOf(CommandJoinMode mode) => Set(new Join(), "mode", mode);
+    private static Branch BranchOf(CommandCondition condition) => Set(new Branch(), "condition", condition);
+    private static CommandVariableReference Ref(string name, CommandVariableType type) => new CommandVariableReference(name, type, -1);
+
+    private static SetVariable SetInt(string name, CommandVariableOperation operation, int value)
+    {
+        SetVariable command = new SetVariable();
+        Set(command, "variable", Ref(name, CommandVariableType.Int));
+        Set(command, "operation", operation);
+        Set(command, "intValue", value);
+        return command;
+    }
+
+    private static VariableCondition IntEquals(string name, int value)
+    {
+        VariableCondition condition = new VariableCondition();
+        Set(condition, "variable", Ref(name, CommandVariableType.Int));
+        Set(condition, "compareOperator", CommandCompareOperator.Equal);
+        Set(condition, "intValue", value);
+        return condition;
+    }
+
+    private static void Check(string name, bool condition, string detail = "")
+    {
+        if (!condition) failCount++;
+        REPORT.AppendLine($"[{(condition ? "PASS" : "FAIL")}] {name}{(detail.Length > 0 ? "  | " + detail : "")}");
+    }
+
+    private static string Begin()
+    {
+        REPORT.Clear();
+        failCount = 0;
+        return null;
+    }
+
+    private static string End()
+    {
+        REPORT.Insert(0, $"FAIL: {failCount}\n");
+        return REPORT.ToString();
+    }
+
+    private static bool HasIssue(CommandGraphValidationResult result, CommandGraphIssueSeverity severity, string keyword)
+    {
+        return result.issues.Any(issue => issue.severity == severity && issue.message.Contains(keyword));
+    }
+
+    /// <summary>
+    /// 검증 대상 그래프: SetVariable(count=7) → SavePoint → Parallel(2) → [Wait → Join] [SetVariable(count+=1) → Join]
+    /// → Join All → Branch(count == 8) → True: End / False: Wait 30(구분용)
+    /// </summary>
+    private static CommandGraph CreateMainGraph(out Dictionary<string, int> ids)
+    {
+        CommandGraph graph = ScriptableObject.CreateInstance<CommandGraph>();
+        graph.Identifier = ID;
+        graph.ProgressPolicy = CommandProgressPolicy.ResumeFromSavePoint;
+        graph.AutoExportOnSave = false;
+        graph.AddVariable(new CommandGraphVariable("flag", CommandVariableType.Bool, boolValue: true));
+        graph.AddVariable(new CommandGraphVariable("count", CommandVariableType.Int, intValue: 3));
+
+        ids = new Dictionary<string, int>
+        {
+            ["set"] = graph.AddNode(SetInt("count", CommandVariableOperation.Assign, 7), new Vector2(0, 0)),
+            ["save"] = graph.AddNode(new SavePoint(), new Vector2(200, 0)),
+            ["par"] = graph.AddNode(Par(2), new Vector2(400, 0)),
+            ["wait"] = graph.AddNode(Wait(0.2f), new Vector2(600, -100)),
+            ["add"] = graph.AddNode(SetInt("count", CommandVariableOperation.Add, 1), new Vector2(600, 100)),
+            ["join"] = graph.AddNode(JoinOf(CommandJoinMode.All), new Vector2(800, 0)),
+            ["branch"] = graph.AddNode(BranchOf(IntEquals("count", 8)), new Vector2(1000, 0)),
+            ["end"] = graph.AddNode(new End(), new Vector2(1200, -100)),
+            ["longWait"] = graph.AddNode(Wait(30.0f), new Vector2(1200, 100)),
+        };
+
+        graph.EntryNodeId = ids["set"];
+        graph.Connect(ids["set"], 0, ids["save"]);
+        graph.Connect(ids["save"], 0, ids["par"]);
+        graph.Connect(ids["par"], 0, ids["wait"]);
+        graph.Connect(ids["par"], 1, ids["add"]);
+        graph.Connect(ids["wait"], 0, ids["join"]);
+        graph.Connect(ids["add"], 0, ids["join"]);
+        graph.Connect(ids["join"], 0, ids["branch"]);
+        graph.Connect(ids["branch"], Branch.TRUE_PORT, ids["end"]);
+        graph.Connect(ids["branch"], Branch.FALSE_PORT, ids["longWait"]);
+        return graph;
+    }
+
+    private static CommandGraph NewGraph(int identifier)
+    {
+        CommandGraph graph = ScriptableObject.CreateInstance<CommandGraph>();
+        graph.Identifier = identifier;
+        return graph;
+    }
+
+    // ---------- Edit Mode ----------
+
+    public static string RunEdit()
+    {
+        Begin();
+        if (Application.isPlaying) return "Edit Mode 에서 실행해야 합니다.";
+
+        if (!AssetDatabase.IsValidFolder(FOLDER))
+        {
+            AssetDatabase.CreateFolder("Assets/ScriptableObects/CommandSystem", "_Smoke");
+        }
+        AssetDatabase.DeleteAsset(GRAPH_PATH);
+        AssetDatabase.DeleteAsset(DATA_PATH);
+
+        CommandGraph graph = CreateMainGraph(out Dictionary<string, int> ids);
+        AssetDatabase.CreateAsset(graph, GRAPH_PATH);
+        AssetDatabase.SaveAssets();
+
+        // E1. 검증
+        CommandGraphValidationResult validation = CommandGraphValidator.Validate(graph);
+        Check("E1. 정상 그래프 검증: 오류·경고 0", validation.issues.Count == 0, validation.ToReport());
+
+        // E2. 최초 export
+        CommandGraphExportStatus status = CommandGraphExporter.Export(graph, true, out _);
+        CommandGraphData data = AssetDatabase.LoadAssetAtPath<CommandGraphData>(DATA_PATH);
+        Check("E2. 최초 export: 데이터 생성, exportTarget 연결, exportVersion 1",
+            status == CommandGraphExportStatus.Exported && data != null && graph.ExportTarget == data && data.ExportVersion == 1,
+            $"{status}, data: {(data == null ? "null" : data.name)}");
+        if (data == null) return End();
+
+        string guid = AssetDatabase.AssetPathToGUID(DATA_PATH);
+
+        // E3. 변환 결과 배열
+        int idx(string key) => graph.FindNodeIndex(ids[key]);
+        int parIndex = idx("par");
+        int joinIndex = idx("join");
+        bool arraysOk = data.NodeCount == 9
+            && data.Identifier == ID
+            && data.ProgressPolicy == CommandProgressPolicy.ResumeFromSavePoint
+            && data.EntryIndex == idx("set")
+            && data.GetOutputTarget(idx("set"), 0) == idx("save")
+            && data.GetOutputTarget(parIndex, 0) == idx("wait")
+            && data.GetOutputTarget(parIndex, 1) == idx("add")
+            && data.GetOutputTarget(idx("branch"), Branch.FALSE_PORT) == idx("longWait")
+            && data.GetOutputPortCount(idx("end")) == 0
+            && data.GetOutputTarget(idx("longWait"), 0) == CommandGraphData.NO_TARGET
+            && data.GetForkOwner(joinIndex) == parIndex
+            && data.GetForkOwner(idx("branch")) == CommandGraphData.NO_TARGET
+            && data.GetIncomingCount(joinIndex) == 2;
+        Check("E3. 인접 배열·진입 인덱스·forkOwners·Join 도착 수", arraysOk,
+            $"nodes {data.NodeCount}, entry {data.EntryIndex}, forkOwner(join) {data.GetForkOwner(joinIndex)}, incoming(join) {data.GetIncomingCount(joinIndex)}");
+
+        // E4. 변수: 타입별 인덱스, 초기값, 참조 인덱스 채우기
+        CommandVariableReference setRef = (CommandVariableReference)Get(data.GetContext(idx("set")), "variable");
+        Branch dataBranch = (Branch)data.GetContext(idx("branch"));
+        CommandVariableReference condRef = (CommandVariableReference)Get(dataBranch.Condition, "variable");
+        CommandVariableReference graphRef = (CommandVariableReference)Get(graph.FindNodeOrNull(ids["set"]).Context, "variable");
+        bool variablesOk = data.InitialBoolValues.Length == 1 && data.InitialBoolValues[0]
+            && data.InitialIntValues.Length == 1 && data.InitialIntValues[0] == 3
+            && data.InitialFloatValues.Length == 0
+            && setRef.Index == 0 && condRef.Index == 0
+            && graphRef.Index == -1;
+        Check("E4. 변수 초기값·타입별 인덱스 해석(그래프 원본은 그대로)", variablesOk,
+            $"set.index {setRef.Index}, cond.index {condRef.Index}, graph.index {graphRef.Index}");
+
+        // E5. 깊은 복사: 그래프와 데이터가 명령 인스턴스를 공유하지 않음(중첩 조건 포함)
+        Branch graphBranch = (Branch)graph.FindNodeOrNull(ids["branch"]).Context;
+        bool deepCopied = !ReferenceEquals(data.GetContext(idx("set")), graph.FindNodeOrNull(ids["set"]).Context)
+            && !ReferenceEquals(dataBranch, graphBranch)
+            && !ReferenceEquals(dataBranch.Condition, graphBranch.Condition);
+        Check("E5. 깊은 복사(중첩 SerializeReference 포함)", deepCopied);
+
+        // E6. Addressables 등록
+        var settings = AddressableAssetSettingsDefaultObject.Settings;
+        var entry = settings.FindAssetEntry(guid);
+        Check("E6. Addressables 그룹 CommandData + 라벨 CommandData",
+            entry != null && entry.parentGroup.Name == CommandGraphExporter.GROUP_NAME && entry.labels.Contains(CommandSystem.COMMAND_DATA_LABEL),
+            entry == null ? "entry 없음" : $"group {entry.parentGroup.Name}, labels {string.Join(",", entry.labels)}");
+
+        // E7. 내용 변화 없는 재 export → UpToDate, 버전 유지
+        string hash1 = data.SourceHash;
+        status = CommandGraphExporter.Export(graph, true, out _);
+        Check("E7. 변화 없는 재 export: UpToDate, 해시·버전 유지", status == CommandGraphExportStatus.UpToDate && data.ExportVersion == 1 && data.SourceHash == hash1, $"{status}");
+
+        // E8. 노드 위치 이동은 해시에 영향 없음
+        graph.FindNodeOrNull(ids["wait"]).Position += new Vector2(37, 11);
+        UnityEditor.EditorUtility.SetDirty(graph);
+        Check("E8. 노드 위치 이동 후에도 최신", CommandGraphExporter.IsUpToDate(graph));
+
+        // E9. 값 변경 → export 필요 → export 시 버전 증가, GUID 유지
+        Set(graph.FindNodeOrNull(ids["wait"]).Context, "second", 0.25f);
+        UnityEditor.EditorUtility.SetDirty(graph);
+        bool staleDetected = !CommandGraphExporter.IsUpToDate(graph);
+        bool buildCheckDetects = CommandGraphBuildCheck.CollectProblems().Any(p => p.Contains(GRAPH_PATH) && p.Contains("export 필요"));
+        status = CommandGraphExporter.Export(graph, true, out _);
+        data = AssetDatabase.LoadAssetAtPath<CommandGraphData>(DATA_PATH);
+        Check("E9. 값 변경: 해시 변화 감지, 빌드 전 검사 검출, 재 export 시 version 2·GUID 유지",
+            staleDetected && buildCheckDetects && status == CommandGraphExportStatus.Exported && data.ExportVersion == 2 && data.SourceHash != hash1 && AssetDatabase.AssetPathToGUID(DATA_PATH) == guid,
+            $"stale {staleDetected}, buildCheck {buildCheckDetects}, {status}, version {data.ExportVersion}");
+
+        // E10. 저장 훅: 자동 export 켜고 값 변경 후 저장 → version 3
+        graph.AutoExportOnSave = true;
+        Set(graph.FindNodeOrNull(ids["wait"]).Context, "second", 0.2f);
+        UnityEditor.EditorUtility.SetDirty(graph);
+        AssetDatabase.SaveAssets();
+        data = AssetDatabase.LoadAssetAtPath<CommandGraphData>(DATA_PATH);
+        Check("E10. 저장 시 자동 export", data.ExportVersion == 3 && CommandGraphExporter.IsUpToDate(graph) && !UnityEditor.EditorUtility.IsDirty(data),
+            $"version {data.ExportVersion}, dirty {UnityEditor.EditorUtility.IsDirty(data)}");
+
+        // E11. 빌드 전 검사: 현재 상태 문제 없음
+        List<string> problems = CommandGraphBuildCheck.CollectProblems();
+        Check("E11. 빌드 전 검사 통과", problems.Count == 0, string.Join(" / ", problems));
+
+        // ---------- 검증기 오류 케이스 (메모리 그래프) ----------
+        {
+            CommandGraph g = NewGraph(91101);
+            g.AddNode(new End(), Vector2.zero);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V1. 진입 노드 없음 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "진입 노드"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91102);
+            int par = g.AddNode(Par(2), Vector2.zero);
+            int save = g.AddNode(new SavePoint(), Vector2.zero);
+            int other = g.AddNode(Wait(1), Vector2.zero);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            g.EntryNodeId = par;
+            g.Connect(par, 0, save); g.Connect(par, 1, other);
+            g.Connect(save, 0, join); g.Connect(other, 0, join);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V2. 병렬 구간 안 SavePoint → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "SavePoint"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91103);
+            g.AddVariable(new CommandGraphVariable("count", CommandVariableType.Int));
+            int set = g.AddNode(SetInt("removed", CommandVariableOperation.Assign, 1), Vector2.zero);
+            g.EntryNodeId = set;
+            var r = CommandGraphValidator.Validate(g);
+            Check("V3. 깨진 그래프 변수 참조 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "'removed'"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91104);
+            int par = g.AddNode(Par(2), Vector2.zero);
+            int j1 = g.AddNode(JoinOf(CommandJoinMode.Any), Vector2.zero);
+            int j2 = g.AddNode(JoinOf(CommandJoinMode.Any), Vector2.zero);
+            g.EntryNodeId = par;
+            g.Connect(par, 0, j1); g.Connect(par, 1, j2);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V4. 짝 Join 모호 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "모호"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(ID);
+            g.EntryNodeId = g.AddNode(new End(), Vector2.zero);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V5. identifier 중복 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "중복"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91106);
+            g.EntryNodeId = g.AddNode(new Branch(), Vector2.zero);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V6. Branch 조건 없음 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "Branch 조건"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91107);
+            End shared = new End();
+            g.EntryNodeId = g.AddNode(shared, Vector2.zero);
+            g.AddNode(shared, Vector2.zero);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V7. 명령 인스턴스 공유 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "공유"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91108);
+            int branch = g.AddNode(BranchOf(new ConstantCondition()), Vector2.zero);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            g.EntryNodeId = branch;
+            g.Connect(branch, 0, join); g.Connect(branch, 1, join);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V8. 짝 없는 Join All 합류 → 경고", HasIssue(r, CommandGraphIssueSeverity.Warning, "Join All") && !r.HasError, r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91109);
+            int par = g.AddNode(Par(2), Vector2.zero);
+            int branch = g.AddNode(BranchOf(new ConstantCondition()), Vector2.zero);
+            int end = g.AddNode(new End(), Vector2.zero);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            g.EntryNodeId = par;
+            g.Connect(par, 0, branch); g.Connect(par, 1, join);
+            g.Connect(branch, 0, join); g.Connect(branch, 1, end);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V9. Join All 미도착 가능 분기 → 데드락 경고", HasIssue(r, CommandGraphIssueSeverity.Warning, "데드락") && !r.HasError, r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91110);
+            int a = g.AddNode(Wait(1), Vector2.zero);
+            int b = g.AddNode(new End(), Vector2.zero);
+            int c = g.AddNode(new End(), Vector2.zero);
+            g.EntryNodeId = a;
+            g.Connect(a, 0, b);
+            var edges = (List<CommandGraphEdge>)Get(g, "edges");
+            edges.Add(new CommandGraphEdge(a, 0, c));
+            var r = CommandGraphValidator.Validate(g);
+            Check("V10. 출력 포트 중복 연결 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "2개 이상"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91111);
+            g.EntryNodeId = g.AddNode(new End(), Vector2.zero);
+            g.AddNode(new End(), Vector2.zero);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V11. 도달 불가 노드 → 경고", HasIssue(r, CommandGraphIssueSeverity.Warning, "도달할 수 없는") && !r.HasError, r.ToReport());
+        }
+
+        return End();
+    }
+
+    // ---------- Play Mode ----------
+
+    public static async Task<string> RunPlay()
+    {
+        Begin();
+        if (!Application.isPlaying) return "Play Mode 에서 실행해야 합니다.";
+
+        float end = Time.realtimeSinceStartup + 30.0f;
+        while (!(CommandSystem.IsDataLoaded && CommandSystem.IsSceneStarted) && Time.realtimeSinceStartup < end) await Task.Delay(20);
+
+        var store = (JsonFileCommandProgressStore)CommandSystem.ProgressStore;
+        CommandSystem.ResetProgress(ID);
+
+        int baseRunners = CommandSystem.ActiveRunnerCount;
+        bool started = CommandSystem.CreateNewCommandBehaviour(ID);
+        bool saved = store.TryLoad(ID, out CommandProgressRecord record);
+        Check("P1. Addressables 로 로드한 데이터로 시작, SavePoint 저장(count=7)",
+            started && saved && record.savePointIndex == 1 && record.intValues.Length == 1 && record.intValues[0] == 7 && record.boolValues.Length == 1 && record.boolValues[0],
+            saved ? JsonUtility.ToJson(record) : $"started {started}, saved {saved}");
+
+        end = Time.realtimeSinceStartup + 3.0f;
+        while (CommandSystem.ActiveRunnerCount != baseRunners && Time.realtimeSinceStartup < end) await Task.Delay(20);
+        Check("P2. Parallel/Join All 후 Branch(count == 8) True 로 완료, 완료 시 진행 기록 삭제",
+            CommandSystem.ActiveRunnerCount == baseRunners && !File.Exists(store.GetFilePath(ID)),
+            $"runners {CommandSystem.ActiveRunnerCount}");
+
+        return End();
+    }
+
+    // ---------- 정리 ----------
+
+    public static string Cleanup()
+    {
+        if (Application.isPlaying) return "Play Mode 를 종료한 뒤 실행하세요.";
+
+        string guid = AssetDatabase.AssetPathToGUID(DATA_PATH);
+        AssetDatabase.DeleteAsset(GRAPH_PATH);
+        AssetDatabase.DeleteAsset(DATA_PATH);
+        AssetDatabase.DeleteAsset(FOLDER);
+
+        var settings = AddressableAssetSettingsDefaultObject.Settings;
+        bool entryRemaining = !string.IsNullOrEmpty(guid) && settings.FindAssetEntry(guid) != null;
+        if (entryRemaining)
+        {
+            settings.RemoveAssetEntry(guid);
+        }
+
+        // 테스트가 만든 빈 그룹·라벨은 지운다. 실제 그래프 데이터가 들어 있으면 그대로 둔다.
+        string groupState = "없음";
+        var group = settings.FindGroup(CommandGraphExporter.GROUP_NAME);
+        if (group != null && group.entries.Count == 0)
+        {
+            settings.RemoveGroup(group);
+            groupState = "빈 그룹 제거";
+        }
+        else if (group != null)
+        {
+            groupState = $"유지(항목 {group.entries.Count}개)";
+        }
+
+        bool isLabelUsed = settings.groups.Any(g => g != null && g.entries.Any(e => e.labels.Contains(CommandSystem.COMMAND_DATA_LABEL)));
+        if (!isLabelUsed)
+        {
+            settings.RemoveLabel(CommandSystem.COMMAND_DATA_LABEL);
+        }
+        AssetDatabase.SaveAssets();
+
+        return $"정리 완료. Addressables 항목: {(entryRemaining ? "수동 제거함" : "자동 제거됨")}, 그룹: {groupState}, 라벨: {(isLabelUsed ? "유지" : "제거")}";
+    }
+}

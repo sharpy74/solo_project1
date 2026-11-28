@@ -1,0 +1,110 @@
+using System.Collections.Generic;
+using System.Text;
+using UnityEditor;
+using UnityEditor.AddressableAssets;
+using UnityEditor.AddressableAssets.Settings;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+
+/// <summary>
+/// 빌드 전 검사. 모든 그래프의 검증 오류, export 누락·불일치(해시 비교), 데이터 identifier 중복, Addressables 라벨 누락을 확인하고
+/// 문제가 있으면 빌드를 중단한다(<see cref="BuildFailedException"/> 은 빌드 중단을 위한 Unity 의 공식 경로다).
+/// </summary>
+public sealed class CommandGraphBuildCheck : IPreprocessBuildWithReport
+{
+    public int callbackOrder => 0;
+
+    public void OnPreprocessBuild(BuildReport report)
+    {
+        List<string> problems = CollectProblems();
+        if (problems.Count > 0)
+        {
+            throw new BuildFailedException(FormatProblems(problems));
+        }
+    }
+
+    [MenuItem("Utilities/Command Graph/Check Export State")]
+    private static void CheckFromMenu()
+    {
+        List<string> problems = CollectProblems();
+        if (problems.Count > 0)
+        {
+            Debug.LogError(FormatProblems(problems));
+        }
+        else
+        {
+            Debug.Log("[CommandGraph] 모든 그래프가 최신 상태로 export 되어 있습니다.");
+        }
+    }
+
+    public static List<string> CollectProblems()
+    {
+        List<string> problems = new List<string>(4);
+
+        List<CommandGraph> graphs = CommandGraphExporter.FindAllGraphs();
+        int graphCount = graphs.Count;
+        for (int i = 0; i < graphCount; i++)
+        {
+            CommandGraph graph = graphs[i];
+            string path = AssetDatabase.GetAssetPath(graph);
+
+            if (!CommandGraphExporter.TryComputeHash(graph, out string hash, out CommandGraphValidationResult result))
+            {
+                problems.Add($"{path}: 검증 오류\n{result.ToReport()}");
+                continue;
+            }
+
+            if (graph.ExportTarget == null)
+            {
+                problems.Add($"{path}: export 된 데이터가 없습니다.");
+            }
+            else if (graph.ExportTarget.SourceHash != hash)
+            {
+                problems.Add($"{path}: export 필요(그래프가 데이터보다 최신입니다).");
+            }
+        }
+
+        CollectDataProblems(problems);
+        return problems;
+    }
+
+    private static void CollectDataProblems(List<string> problems)
+    {
+        AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
+        Dictionary<int, string> identifiers = new Dictionary<int, string>(16);
+
+        string[] guids = AssetDatabase.FindAssets("t:" + nameof(CommandGraphData));
+        for (int i = 0; i < guids.Length; i++)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+            CommandGraphData data = AssetDatabase.LoadAssetAtPath<CommandGraphData>(path);
+            if (data == null)
+            {
+                continue;
+            }
+
+            if (!identifiers.TryAdd(data.Identifier, path))
+            {
+                problems.Add($"{path}: 데이터 identifier {data.Identifier} 가 {identifiers[data.Identifier]} 와 중복됩니다.");
+            }
+
+            AddressableAssetEntry entry = settings != null ? settings.FindAssetEntry(guids[i]) : null;
+            if (entry == null || !entry.labels.Contains(CommandSystem.COMMAND_DATA_LABEL))
+            {
+                problems.Add($"{path}: Addressables 라벨 '{CommandSystem.COMMAND_DATA_LABEL}' 이 지정되지 않아 런타임에 로드되지 않습니다.");
+            }
+        }
+    }
+
+    private static string FormatProblems(List<string> problems)
+    {
+        StringBuilder builder = new StringBuilder(256);
+        builder.AppendLine($"[CommandGraph] 빌드 전 검사 실패 ({problems.Count}건). 'Utilities/Command Graph/Export All' 로 export 하거나 오류를 고치세요.");
+        for (int i = 0; i < problems.Count; i++)
+        {
+            builder.AppendLine("- " + problems[i]);
+        }
+        return builder.ToString();
+    }
+}
