@@ -69,7 +69,7 @@ public class ActionObject : WorldObject
         return false;
     }
 
-    public void Release()
+    public override void Release()
     {
         actionData.DecreaseRefCount();
     }

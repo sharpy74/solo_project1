@@ -106,3 +106,17 @@ The following packages were updated:
   com.unity.visualscripting from version 1.8.0 to 1.9.11
 The following packages were removed:
   com.unity.textmeshpro@3.0.6
+
+=== Sat Nov 28 22:36:16 2026
+
+Packages were changed.
+Update Mode: updateDependencies
+
+The following packages were updated:
+  com.unity.addressables from version 2.9.1 to 2.10.3
+  com.unity.ai.navigation from version 2.0.12 to 2.0.16
+  com.unity.collab-proxy from version 2.12.4 to 2.14.0
+  com.unity.ide.rider from version 3.0.39 to 3.1.0
+  com.unity.inputsystem from version 1.19.0 to 1.20.1
+  com.unity.timeline from version 1.8.12 to 1.8.13
+  com.unity.visualscripting from version 1.9.11 to 1.9.13

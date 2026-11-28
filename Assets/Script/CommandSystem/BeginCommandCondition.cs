@@ -8,5 +8,5 @@ public enum BeginCommandConditionType
 
 public abstract class BeginCommandCondition
 {
-    public abstract bool IsBeginAble(CommandContextContainer contextContainer);
+    public abstract bool IsBeginAble(CommandContextNode contextContainer);
 }

@@ -14,6 +14,6 @@ public class Stun : StatusInfluence
 
     protected override void OnEnd()
     {
-        owner.Status.IncreaseStunCount();
+        owner.Status.DecreaseStunCount();
     }
 }

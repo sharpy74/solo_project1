@@ -13,5 +13,7 @@ public partial class CommandContextContainerEditor : Editor
         this.DrawProperty("resetFlag");
 
         this.DrawProperty("rootNode");
+
+        serializedObject.ApplyModifiedProperties();
     }
 }

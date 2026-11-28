@@ -10,9 +10,6 @@ public class CommandContextContainer : ScriptableObject
     [SerializeField] private int identifier;
     public int Identifier => identifier;
 
-    [SerializeField] private BeginCommandConditionType beginConditionType;
-    [SerializeReference] private BeginCommandCondition beginCondition;
-    
     [SerializeField] private CommandResetFlag resetFlag;
     public CommandResetFlag ResetFlag => resetFlag;
 
@@ -31,11 +28,6 @@ public class CommandContextContainer : ScriptableObject
         {
             allNodes[i].Initialize(this);
         }
-    }
-
-    public bool IsBeginCommandBehaviour()
-    {
-        return beginCondition.IsBeginAble(this);
     }
 
     public void OnStart()

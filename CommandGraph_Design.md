@@ -1,0 +1,467 @@
+# CommandSystem 그래프 노드 에디터 설계 (UI Toolkit 직접 구현 + 분기·병렬 런타임)
+
+> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **설계 확정, 구현 전** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
+
+## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
+1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
+2. 아래 진행 현황 표에서 첫 "대기" 단계를 찾고, 10장의 해당 단계 범위만 구현한다. 한 번에 여러 단계를 진행하지 않는다.
+3. 단계 시작 전에 그 단계에서 만들고 고칠 파일 목록을 사용자에게 보여주고 확인을 받는다.
+4. 단계 종료 시
+   - 컴파일하고 콘솔 에러 0 을 확인한다(13.3).
+   - 12장의 해당 검증을 수행한다.
+   - 진행 현황 표를 갱신한다.
+   - 새로 생긴 결정 사항은 9.2 와 13.1 에 기록한다.
+5. 문서와 다르게 구현해야 할 이유가 생기면 구현 전에 사용자에게 묻고 문서를 먼저 고친다.
+
+### 진행 현황
+| 단계 (10장) | 상태 | 비고 |
+|---|---|---|
+| 1. 런타임 | 대기 | |
+| 2. 편집용 데이터와 Export | 대기 | |
+| 3. 에디터 골격 | 대기 | |
+| 4. 편집 기능 | 대기 | |
+| 5. 복사/붙여넣기·스타일·디버그 | 대기 | |
+| 6. 기존 클래스·에셋 제거 | 대기 | 사용자 확인 후 |
+
+## 1. 배경 (Context)
+- 현재 구조: `CommandContextContainer`(SO) → `CommandContextNode`(SO) → `[SerializeReference] List<CommandContext>`.
+  노드 SO 마다 기본 인스펙터 리스트로 명령을 추가/제거해야 해서 편집이 불편하다.
+- 목표: 블루프린트처럼 그래프로 편집하고, 분기·병렬 흐름까지 표현한다.
+- 기존 에셋(`Assets/ScriptableObects/CommandSystem/CommandContextContainer.asset`, `CommandContextNode.asset`)은 리스트가 비어 있어 데이터 마이그레이션이 필요 없다. 폴더 이름 철자가 `ScriptableObects` 임에 주의한다.
+- CommandSystem 은 `Assembly-CSharp` 에 속한다(asmdef 없음). `Editor/` 하위 폴더는 `Assembly-CSharp-Editor` 이다.
+
+### 1.1 기존 파일별 처리 계획 (`Assets/Script/CommandSystem/` 기준)
+| 파일 | 처리 |
+|---|---|
+| `CommandContext.cs` | 수정: 데이터 전용, `CommandExecution` 기반 시그니처(5.1) |
+| `CommandContextNode.cs` | 6단계에서 삭제(그래프 노드로 대체) |
+| `CommandContextContainer.cs` | 6단계에서 삭제(`CommandGraph` / `CommandGraphData` 로 대체) |
+| `BeginCommandCondition.cs` | 수정: `IsBeginAble(CommandGraphData)` (6.3) |
+| `CommandSystem.cs` | 수정: 레지스트리, 로드, runner 관리, `WaitForSeconds` 콜백 시그니처, `OnEnterScene` / `OnExitScene` / `NotifySceneStarted` / `ResetProgress` |
+| `Command/WaitForSeconds.cs` | 수정: 새 시그니처, 이름 유지 |
+| `RequireImplement/CommandContextType.cs` | 수정: 신규 enum 값(5.3) |
+| `RequireImplement/CommandResetFlag.cs` | 수정: `None` 만 남김(6.1) |
+| `RequireImplement/CommandContextFlag.cs` | 유지 |
+| `RequireImplement/CommandSystem.Impl.cs` | 수정: 일시정지를 `TimeManager` 로(6.2) |
+| `Editor/CommandContextContainerEditor(.Impl).cs` | 2~3단계에서 그래프 열기 인스펙터로 교체, 6단계에서 정리 |
+| 범위 밖 수정(승인됨) | `Assets/Script/Scene/SceneInstance.cs` (6장 `SceneInstance` 수정 사항) |
+| 범위 밖 변경(자동) | Addressables 설정 에셋: export 시 라벨 `CommandData` 지정(4.3) |
+
+## 2. 기술 선택과 근거
+| 방식 | 상태 | 판단 |
+|---|---|---|
+| `UnityEditor.Experimental.GraphView` | Experimental, 개발 중단(커뮤니티 언급, 공식 공지는 미확인) | 제외 |
+| Graph Toolkit (`com.unity.graphtoolkit`) | 6000.3 에서는 실험 패키지(0.4-exp)뿐. 6.4 부터 패키지 deprecated → 에디터 내장 모듈로 이전 | 제외 |
+| **UI Toolkit 직접 구현** | 정식 API만 사용 | **채택** |
+
+- 제외 근거: GraphView → GTF → Graph Toolkit 패키지로 이어지는 교체 선례. 엔진 기능에 의존하다 지원이 끊기거나 다시 바뀌면 수정 비용이 크다.
+- 사용 API (모두 비실험): `EditorWindow`, `VisualElement`, `PointerManipulator`, `generateVisualContent` + `Painter2D`, `PropertyField` / `SerializedProperty`, `TypeCache`, `AdvancedDropdown`, `Undo`, `[OnOpenAsset]`, `MovedFromAttribute`.
+- **API 확인 결과** (2026-11-28, 열린 에디터에서 `script eval` 리플렉션으로 Obsolete 특성 / Experimental 네임스페이스 검사)
+
+  | API | 결과 |
+  |---|---|
+  | `IStyle.translate` / `scale` / `transformOrigin` | ok |
+  | `generateVisualContent`, `MeshGenerationContext.painter2D`, `Painter2D.BezierCurveTo` | ok |
+  | `PointerManipulator`, `ContextualMenuManipulator`, `WheelEvent` | ok |
+  | `AdvancedDropdown`, `OnOpenAssetAttribute`, `MovedFromAttribute` | ok |
+  | `PropertyField`, `TypeCache.GetTypesDerivedFrom<T>` | ok |
+  | `Undo.RecordObject`, `Undo.undoRedoPerformed`, `Undo.undoRedoEvent` | ok |
+  | `SerializedProperty.managedReferenceValue` / `managedReferenceId` | ok |
+  | **`VisualElement.transform`** | **Obsolete** → `style.translate` / `style.scale` 사용, 읽기는 `resolvedStyle` |
+
+  업그레이드 시 같은 검사를 다시 돌려 확인한다(13장 참고).
+- 공수 이슈: 직접 구현은 공수가 크지만 Claude 로 구현해 상쇄. 정식 API 기반이라 완성 후 유지 비용이 낮다.
+
+## 3. 설계 원칙
+1. **데이터 / 실행 상태 / 에디터 뷰 분리.**
+   기존 구조는 실행 상태(`contextIndex`, `isExit` 등)가 공유 SO 의 NonSerialized 필드에 있어, 같은 에셋을 동시에 2회 실행할 수 없고 Play Mode 중 에셋 오염 위험이 있다.
+2. **에셋은 런타임에 절대 수정하지 않는다.** 실행 상태는 runner/execution 이 보유한다.
+3. 인덱스 기반 흐름(`MoveNext`, `Undo(count)`)을 **노드 ID + 포트 기반**으로 바꾼다.
+4. 프로젝트 컨벤션 준수: 사전 크기 컬렉션, 캐싱된 Count 의 for 루프, 풀링, Assert 로 전제 조건 확인, 의도된 null 만 null 체크, try/catch 없음. 주석은 한국어, 식별자는 영어.
+
+## 4. 데이터 구조 — 편집용 그래프 / 런타임 데이터 분리 (9장 답변 a 반영)
+그래프 에셋은 **에디터 전용**이다. 런타임에서는 export 된 **데이터 에셋만** 로드해 실행한다.
+
+```
+[에디터] CommandGraph (.asset, 편집용)  ──Export──▶  [런타임] CommandGraphData (.asset, 실행용)
+  노드 위치·ID·엣지 목록                          실행에 필요한 평탄화된 배열만
+```
+
+### 4.1 편집용: `CommandGraph` (에디터 어셈블리, `Assets/Script/CommandSystem/Editor/Graph/Data/`)
+- 클래스를 에디터 어셈블리에 두므로 빌드와 런타임에서 이 에셋을 로드하는 것이 원천적으로 불가능하다.
+- 필드
+  - `identifier`, 진행 정책(6.1), `entryNodeId`, `[SerializeReference] BeginCommandCondition beginCondition`
+  - `List<CommandGraphNode> nodes`, `List<CommandGraphEdge> edges`
+  - `int nextNodeId` (ID 발급용, 재사용 안 함), `int version` (데이터 마이그레이션용)
+  - `List<CommandGraphVariable> variables` (이름, 타입, 초기값 — 5.5)
+  - `CommandGraphData exportTarget` (export 대상 데이터 에셋 참조)
+- `CommandGraphNode` [Serializable]: `int id`, `Vector2 position`, `[SerializeReference] CommandContext context`
+  - 에디터 전용 에셋이므로 position 이 빌드에 포함되지 않는다.
+- `CommandGraphEdge` [Serializable]: `fromNodeId`, `fromPort`, `toNodeId`
+  - 흐름 입력 포트는 노드당 1개다.
+  - **출력 포트 하나에는 연결도 하나만 허용한다.** 병렬은 `Parallel` 노드로만 표현한다.
+  - ID 기준 저장이라 YAML 머지 충돌 시에도 참조가 깨지지 않는다.
+
+### 4.2 런타임용: `CommandGraphData` (런타임 어셈블리, `Assets/Script/CommandSystem/Graph/`)
+- export 시점에 모든 조회 정보를 미리 계산해 담는다. 런타임에서 캐시를 만들거나 무효화할 필요가 없다.
+  - 이전 설계의 `CommandGraphLookup` 과 SO 캐시 문제는 이 구조로 해소된다.
+- 필드 (노드는 ID 가 아닌 0 부터의 인덱스로 변환)
+  - `identifier`, 진행 정책, `entryIndex`, `beginCondition`
+  - 그래프 변수 초기값 배열 `bool[]` / `int[]` / `float[]` (5.5)
+  - `[SerializeReference] CommandContext[] contexts`
+  - `int[] outputOffsets` + `int[] outputTargets` (노드별 출력 포트 → 대상 인덱스, 연결 없음은 -1)
+  - `int[] incomingCounts` (Join 용), `int[] forkOwners` (Parallel/Join 짝, 6장 fork id)
+  - `string sourceGraphGuid`, `string sourceHash`, `int exportVersion` (최신 여부 판정)
+- 런타임 코드는 이 에셋을 **읽기만** 한다.
+
+### 4.3 Export
+- **Export 버튼**(그래프 창 툴바)
+  - 순서: 검증기 실행 → 오류가 있으면 중단하고 목록 표시 → 데이터 에셋 갱신.
+  - 처음에는 데이터 에셋을 생성하고, 이후에는 **같은 에셋을 덮어써 GUID 를 유지**한다. Addressables 참조가 깨지지 않게 하기 위함이다.
+- **최신 상태 자동화**
+  - 그래프 저장 시 자동 export: `AssetModificationProcessor.OnWillSaveAssets` 에서 저장되는 그래프를 감지한다. 그래프 설정에서 켜고 끌 수 있다.
+  - 메뉴 "모든 CommandGraph 일괄 Export" 를 제공한다.
+  - 빌드 전 검사: `IPreprocessBuildWithReport` 에서 모든 그래프의 해시와 데이터의 `sourceHash` 를 비교한다. 다르면 빌드를 중단하고 대상 목록을 출력한다.
+  - 그래프 창에 "export 필요" 상태를 표시한다.
+- export 된 데이터 에셋에 Addressables 라벨(예: `CommandData`)을 자동 지정한다. Addressables 에디터 API 사용.
+- `SerializeReference` 명령 객체는 그래프와 데이터가 같은 인스턴스를 공유하지 않도록 **깊은 복사**한다. `EditorJsonUtility` 왕복 등을 사용하며, 구현 시 중첩 managed reference 의 복사 동작을 확인한다.
+
+### 4.4 로드
+- `CommandSystem` 이 identifier → `CommandGraphData` 레지스트리를 보유한다.
+- 데이터는 Addressables 라벨 `CommandData` 로 로드한다. 기존 `AddressableBundleLoader.LoadAssetsAsync<T>(label, ...)` 를 재사용한다.
+- 로드 실패는 런타임 실패 가능 데이터이므로 **명시적으로 처리**한다(컨벤션 예외 규칙).
+  - 에러 로그를 남긴다.
+  - `CreateNewCommandBehaviour` 는 false 를 반환한다.
+  - identifier 중복은 로드 시 검출한다. 빌드 전 검사에서도 검출한다.
+
+## 5. 노드 타입
+### 5.1 `CommandContext` (수정)
+- **데이터만 보유**한다. 실행 상태 필드는 제거한다.
+- `abstract int OutputPortCount`, `virtual string GetOutputPortName(int port)`: 에디터 포트 생성용
+- `OnEnter(CommandExecution e)`, `OnExit(CommandExecution e)`, `OnStop(CommandExecution e)`
+- 완료 통지: `e.Complete(outputPort)` (기존 `MoveNext` 대체). `MoveNextImmediate` / `BlockBackspace` 플래그는 유지.
+- 노드별 임시 상태(예: 대기 코루틴, 취소 토큰)
+  - `virtual CommandContextState CreateState()` 로 상태 객체를 만든다.
+  - 상태 객체는 runner 가 타입별로 풀링하고 `CommandExecution` 에 붙인다.
+  - 박싱 및 실행마다의 `new` 를 방지한다.
+
+### 5.2 흐름 제어 노드 (신규)
+| 노드 | 출력 | 동작 |
+|---|---|---|
+| `Branch` | True / False | `[SerializeReference] CommandCondition` 결과에 따라 한쪽으로 진행 |
+| `Parallel` | N (인스펙터에서 개수 지정) | 출력마다 새 흐름 생성 |
+| `Join` | 1 | 모드 `All`(들어오는 연결 수만큼 도착) / `Any`(첫 도착 시 진행, 나머지 흐름 정지). 발동 후 도착 카운트를 0 으로 초기화(루프 재진입 대응) |
+| `End` | 0 | 해당 흐름 종료 (연결 없는 출력도 흐름 종료로 취급) |
+
+### 5.3 기존 명령 이전
+- `WaitForSeconds` 를 새 시그니처로 옮긴다.
+  - 콜백은 정적 캐시 `Action<CommandExecution>` 로 클로저 할당을 없앤다.
+  - `CommandSystem.WaitForSeconds` 도 함께 수정한다. `ENABLE_UNITASK` 가 미정의라 코루틴 경로가 컴파일된다.
+- 클래스명 `WaitForSeconds` 는 **현행 유지**(9장 답변 e).
+  - 전역 네임스페이스에서 `UnityEngine.WaitForSeconds` 를 가리므로 `Assembly-CSharp` 안에서 유니티 쪽을 쓸 때는 `UnityEngine.WaitForSeconds` 전체 이름으로 쓴다.
+- 신규 명령 추가 규칙
+  - 기존과 같이 `CommandContextType` enum 값과 클래스를 추가한다.
+  - 이번에 추가할 enum 값: `SavePoint`, `SetVariable`, `Branch`, `Parallel`, `Join`, `End`. `WaitEnterScene` 과 `WaitForSeconds` 는 이미 있다.
+  - 에디터 생성 메뉴는 `TypeCache.GetTypesDerivedFrom<CommandContext>()` 로 자동 수집한다. 수동 switch(기존 `CreateCommandContext`)는 불필요하다.
+
+### 5.4 신규 명령 (9장 답변 c, d 반영)
+| 명령 | 출력 | 동작 |
+|---|---|---|
+| `WaitEnterScene` | 1 | 씬 로드 후 기초 로드·생성 과정(`SceneInstance.OnStart`)이 끝날 때까지 대기한다. 로딩 중 튜토리얼 시퀀스가 갑자기 시작되는 것을 막는다. 이미 끝난 상태면 즉시 진행(의도된 상태) |
+| `SavePoint` | 1 | 진입 시 "이 위치"를 진행 저장소에 기록하고 즉시 진행. 데이터 작업자가 그래프에 직접 배치한다 |
+
+- `WaitEnterScene` 구현
+  - `SceneInstance` 에 `IsStarted` 를 추가한다. `SetPreLoadState` 에서 `OnStart()` 호출이 끝난 뒤 `IsStarted = true` 로 바꾸고 `CommandSystem.NotifySceneStarted()` 를 호출한다.
+  - 대기 중인 명령은 `CommandSystem` 의 사전 크기 대기 목록에 등록하고, 통지 시 일괄 진행한다. 씬 종료(Stop) 시 목록을 비운다.
+- `SavePoint` 규칙
+  - **`Parallel` ~ `Join` 사이(병렬 구간)에는 둘 수 없다.** 복수 흐름 상태 복원을 피하기 위해 검증기에서 오류로 처리한다.
+  - 저장 내용: identifier, SavePoint 노드 인덱스, `exportVersion`.
+  - 데이터가 다시 export 되어 `exportVersion` 이 다르면 저장된 인덱스가 무효일 수 있다. 이때는 처음부터 시작하고 경고를 남긴다. 런타임 실패 가능 데이터이므로 명시적으로 처리한다.
+  - 재개 시 `SavePoint` 노드부터 시작한다. 노드에 `waitSceneOnResume`(기본 true) 옵션을 둔다. 재개 직후 씬 준비 전에 다음 명령이 발동하지 않도록, 켜져 있으면 진행 전에 `WaitEnterScene` 과 같은 대기를 한다.
+  - SavePoint 가 하나도 없는 그래프, 또는 아직 SavePoint 에 도달하지 않은 경우에는 처음부터 시작한다.
+  - SavePoint 저장 시 그래프 변수 값(5.5)도 함께 저장한다. 재개 시 Branch 판정이 저장 전과 같게 유지되도록 하기 위함이다.
+
+### 5.5 Branch 조건 — 게임 상태 조회 + 그래프 변수 (9.1 답변 1)
+`Branch` 는 흐름이 도착한 순간 조건을 **한 번** 평가해 True / False 출력 중 한쪽으로만 진행한다.
+조건은 `[SerializeReference] CommandCondition` 이며 두 계열을 모두 지원한다.
+
+- `CommandCondition` (추상)
+  - `bool Evaluate(CommandConditionContext context)`
+  - `context` 는 runner 의 그래프 변수 읽기 접근만 제공하는 readonly struct 다(할당 없음).
+- **① 게임 상태 조회형**
+  - 게임 쪽 데이터를 직접 읽는다. 예: 플레이어 HP 비율, 적 수, 특정 튜토리얼 완료 여부.
+  - 프로젝트 전용 조건은 `RequireImplement/Conditions/` 에 클래스를 추가한다.
+  - 1단계에서는 검증용으로 고정값을 반환하는 `ConstantCondition` 만 제공하고, 실제 게임 조건은 필요 시 추가한다.
+- **② 그래프 변수형(블랙보드)**
+  - 그래프 설정 패널에서 변수를 선언한다: 이름, 타입(`Bool` / `Int` / `Float`), 초기값.
+  - export 시 이름을 **타입별 인덱스**로 변환한다. 런타임은 `bool[]` / `int[]` / `float[]` 배열로 보관하므로 박싱과 문자열 조회가 없다.
+  - 신규 명령 `SetVariable`: 변수에 값을 대입하거나 증감한다. 출력 1개.
+  - 신규 조건 `VariableCondition`: 변수와 상수를 비교한다(==, !=, <, <=, >, >=; Bool 은 ==/!=).
+  - 노드에서 변수를 참조할 때는 에디터에서 이름 드롭다운으로 고르고, 데이터에는 인덱스로 저장한다. 변수를 삭제하거나 이름을 바꾸면 검증기가 깨진 참조를 오류로 표시한다.
+  - 변수 값은 SavePoint 저장에 포함된다(5.4). 재시작 시에는 초기값으로 되돌린다.
+- 조합: 처음에는 조건 1개만 둔다. AND/OR 가 필요해지면 `AllCondition` / `AnyCondition`(자식 조건 배열)을 추가해 확장한다.
+- 병렬 흐름이 같은 변수를 쓸 때는 단일 스레드이므로 경쟁 상태는 없다. 대신 기록 순서는 도착 순서를 따른다(문서화만).
+
+## 6. 런타임 실행 (`CommandGraphRunner`, 순수 C#)
+- 그래프 1개의 실행 인스턴스다. 같은 에셋을 여러 runner 가 동시에 실행할 수 있다.
+- 활성 흐름 목록을 가진다. 각 흐름은 풀링된 `CommandExecution` 이다. 현재 노드 인덱스(런타임 데이터 기준), 상태 객체, 방문 이력 스택을 보유한다.
+- 그래프 변수 값(5.5)은 runner 가 보유한다. 흐름끼리 공유한다.
+- 진행: `Complete(port)` → 인접 배열 조회 → 다음 노드 진입. 대상이 없으면 해당 흐름을 종료한다. 모든 흐름이 끝나면 그래프 완료 이벤트를 낸다.
+- **재귀 방지 (트램펄린)**
+  - `OnEnter` 안에서 즉시 `Complete` 가 호출될 수 있다(`MoveNextImmediate`, 동기 명령).
+  - 이 경우 재귀 대신 대기 큐에 넣고, runner 의 단일 루프에서 처리한다.
+  - 같은 프레임 내 진입 횟수에 상한을 두어 무한 루프를 Assert 로 검출한다.
+- `Join`: runner 가 nodeId 별 도착 카운트를 보관한다. `All` 이 충족되면 1개 흐름으로 합친다.
+- **흐름 계보(fork id)**
+  - `Parallel` 이 만든 흐름마다 부모 fork id 를 기록한다.
+  - `Join Any` 가 정지시키는 "나머지 흐름"은 같은 fork id 를 가진 형제 흐름으로 한정한다. 무관한 병렬 흐름을 잘못 정지시키지 않기 위함이다.
+  - Undo 경계 판정에도 fork id 를 사용한다.
+- Undo(count)
+  - 해당 흐름의 이력 스택에서 되돌린다.
+  - **Parallel/Join 경계는 넘을 수 없다**(Assert). Branch 는 넘을 수 있다.
+- Stop: 활성 흐름 전부에 `OnStop` 을 호출한 뒤 상태와 execution 을 풀에 반환한다. `Complete` 처리 중 Stop 이 호출되는 경우(재진입)는 플래그로 지연 처리한다.
+- SavePoint: 노드 플래그가 아닌 `SavePoint` 명령으로 구현한다(5.4).
+- 진행 저장소 `ICommandProgressStore`
+  - 기능: 저장 / 조회 / 삭제(identifier 단위).
+  - 프로젝트에 세이브 시스템이 아직 없으므로 인터페이스로 분리해, 나중에 세이브 시스템이 생기면 구현체만 교체한다.
+  - **초기 구현체 `JsonFileCommandProgressStore`**(9.1 답변 2)
+    - 경로: `Application.persistentDataPath/CommandProgress/{identifier}.json`
+    - 형식: `JsonUtility` 로 직렬화하는 `CommandProgressRecord`(`identifier`, `exportVersion`, `savePointIndex`, `isCompleted`, 그래프 변수 값 배열 — 5.5)
+    - 쓰기: 임시 파일에 먼저 쓴 뒤 교체한다. 쓰는 도중 종료되어도 파일이 깨지지 않게 하기 위함이다.
+    - 실패 처리: 파일 없음, 읽기/쓰기 실패, JSON 파손, `exportVersion` 불일치는 모두 **명시적으로 처리**한다. 에러/경고 로그를 남기고 "저장 없음"으로 간주해 처음부터 시작한다.
+    - I/O 예외를 잡으려면 try/catch 가 필요하다. CLAUDE.md 의 예외 규칙(파일 I/O 는 명시 처리) 해석에 따라 **이 클래스 내부의 파일 I/O 호출에 한해** 사용한다(13.2 참고).
+  - Undo 이력은 저장하지 않는다. SavePoint 에서 재개하면 이력이 비어 있으므로 그 이전으로는 Undo 할 수 없다(Assert).
+
+### 6.1 진행 정책 (9장 답변 b, 9.1 답변 3 반영)
+그래프 창의 설정 패널에서 그래프마다 지정한다. 지정값은 export 시 데이터에 포함된다.
+
+| 설정 | 값 | 의미 |
+|---|---|---|
+| `progressPolicy` | `AlwaysFromStart` | 진행을 저장하지 않는다. 언제나 초기 상태로 시작 |
+| | `ResumeFromSavePoint` | 마지막 SavePoint 부터 재개. 저장이 없으면 처음부터 |
+| `resetFlag` (`CommandResetFlag`) | `None` | 현재는 `None` 만 둔다(확장 지점) |
+
+- **`CommandResetFlag` 정리**
+  - `ResetByExit...` / `UnSaveEndByExit...` 값은 **모두 삭제**하고 `None` 만 남긴다(`RequireImplement/CommandResetFlag.cs`).
+  - 기존 값은 마땅한 방법이 없어 넣었던 파생형이며 상시 필요하지 않다(사용자 답변).
+  - 필요해지면 값을 추가하고 6.3 의 씬 종료 처리에서 분기한다.
+- 처음부터 다시 시작해야 하는 경우(예: 전투 튜토리얼 패배 후 처음부터)에는 게임 코드가 `CommandSystem.ResetProgress(identifier)` 를 호출해 저장을 지운다.
+- 씬 종료 시 실행 중인 runner 는 정지만 한다. 저장된 진행은 정책에 따라 유지된다(`AlwaysFromStart` 는 애초에 저장하지 않음).
+- 시작 조건 `BeginCommandConditionType.Once`
+  - "한 번 완료된 그래프는 다시 시작하지 않음"이라는 의미다.
+  - 완료 기록은 진행 저장소에 함께 저장한다(완료 플래그).
+
+### 6.2 일시정지 (9장 답변 7 반영)
+- `CommandSystem.SetPauseInternal` / `SetResumeInternal` 은 `Time.timeScale` 대신 `TimeManager.Instance.SetGameSpeed` 를 사용한다.
+- 일시정지 직전의 속도를 보관했다가 재개 시 복원한다. 1.0 고정 복원이 아니다. 중복 일시정지는 카운트로 관리해 마지막 해제 시에만 복원한다.
+- 위험
+  - `TimeManager` 에는 일시정지 소유자 개념이 없다.
+  - 커맨드 일시정지 중에 다른 코드(예: `Battle.OnStart` 의 `SetGameSpeed(1.0f)`)가 속도를 바꾸면 덮어쓰인다.
+  - `TimeManager` 에 일시정지 스택을 넣는 것은 범위 밖이라 보고만 하고, 필요해지면 별도 작업으로 진행한다.
+
+### 6.3 진입점과 씬 연결
+- 진입점
+  - `CommandSystem.CreateNewCommandBehaviour(identifier, ...)` 를 runner 생성/시작으로 연결한다. 현재는 빈 구현이고 호출하는 곳도 없다.
+  - 기존 `contextIndex` 인자는 의미가 없어지므로 제거한다. 시작 위치는 진행 저장소와 정책으로 결정한다.
+- 데이터 로드 시점 **(기본안, 구현 중 변경 가능)**
+  - 첫 `OnEnterScene` 에서 Addressables 라벨 `CommandData` 비동기 로드를 1회 시작하고, 로드한 데이터는 해제하지 않고 유지한다.
+  - 로드 완료 전에 들어온 `CreateNewCommandBehaviour` 요청은 대기열에 보관했다가 완료 후 처리한다.
+  - 이렇게 하면 `PreSceneLoadProcess` 와 `PreLoadCondition` 은 수정하지 않아도 된다.
+  - **`CommandSystem.OnEnterScene(MonoBehaviour)` 를 호출하는 곳이 없다.**
+    - 코루틴 경로에서 `monoBehaviour` 가 null 이라, `WaitForSeconds` 실행 시 NRE 가 난다.
+    - `SceneInstance.PreLoad` 에서 `CommandSystem.OnEnterScene(this)` 를 호출하도록 연결한다. 씬 종료 시 `SceneInstance.Release` 에서 활성 runner 를 정리한다.
+  - `BeginCommandCondition.IsBeginAble(CommandContextNode)` 는 제거되는 타입을 받는다. 런타임에서 조회하는 것은 데이터 에셋이므로 `IsBeginAble(CommandGraphData)` 로 시그니처를 바꾼다.
+  - 정적 상태 초기화
+    - 현재 Enter Play Mode Options 는 꺼져 있다(`ProjectSettings/EditorSettings.asset`, `m_EnterPlayModeOptionsEnabled: 0`). 따라서 Play Mode 진입 시 도메인 리로드로 정적 상태가 초기화된다.
+    - 이 옵션을 켜면 도메인 리로드가 생략된다. 그때는 `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]` 로 `CommandSystem` 정적 컬렉션과 runner 레지스트리를 비우는 처리가 필요하다.
+  - 진행 정책(6.1) 처리를 위해 활성 runner 레지스트리를 둔다.
+- 기존 `CommandContextNode` SO 는 제거한다(그래프 노드로 대체).
+- `CommandContextContainer` 는 편집용 `CommandGraph` 와 런타임용 `CommandGraphData` 로 나뉘어 대체된다.
+- **`SceneInstance` 수정 사항** (9장 답변 8 승인, CommandSystem 범위 밖 파일)
+  - `PreLoad`: `CommandSystem.OnEnterScene(this)`
+  - `SetPreLoadState`: `OnStart()` 후 `IsStarted = true` + `CommandSystem.NotifySceneStarted()`
+  - `Release`: `CommandSystem.OnExitScene()` 에서 활성 runner 를 정지·정리한다(`resetFlag` 확장 시 여기서 분기)
+
+## 7. 에디터 (`Assets/Script/CommandSystem/Editor/Graph/`)
+| 클래스 | 역할 |
+|---|---|
+| `CommandGraphWindow : EditorWindow` | `[OnOpenAsset]` 더블클릭 열기. 툴바(저장/검증/프레임 맞춤). 좌측 캔버스 + 우측 인스펙터 |
+| `CommandGraphCanvas` | 루트. 그리드/엣지/노드 레이어를 담는 content 컨테이너를 `style.translate` / `style.scale` 로 줌·팬 (`VisualElement.transform` 은 6000.3 에서 Obsolete — 사용 금지) |
+| `GridBackground` | `generateVisualContent` + `Painter2D` 로 격자 |
+| `CommandEdgeLayer` | 모든 연결을 요소 1개에서 베지어로 그림(요소 수 최소화). 드래그 중 임시 연결선 |
+| `CommandNodeView` / `CommandPortView` | 제목, 입력 포트 1개, 출력 포트 N개, 선택/오류/실행 중 표시 |
+| `PanZoomManipulator` | 휠 줌(포인터 기준), 중클릭/Alt+드래그 팬 |
+| `NodeDragManipulator` | 선택된 노드 일괄 이동 |
+| `RectSelectManipulator` | 사각 선택, Shift/Ctrl 다중 선택 |
+| `EdgeConnectManipulator` | 포트 드래그로 연결/재연결/해제 |
+| `CommandNodeCreateDropdown : AdvancedDropdown` | 우클릭/스페이스로 노드 검색·생성. 포트에서 드래그해 빈 곳에 놓으면 생성 후 자동 연결 |
+| `CommandNodeInspector` | 선택 노드의 `nodes[i].context` 를 `PropertyField` 로 표시(SerializedObject 바인딩) |
+| `ManagedReferenceTypeDrawer` | 노드 내부의 `[SerializeReference]` 필드용 타입 선택 드로어. 대상은 Branch 의 `CommandCondition`, 그래프의 `beginCondition` 등이다. `PropertyField` 는 managed reference 의 타입 선택 UI 를 제공하지 않는다고 보고 직접 만든다(구현 시 실제 동작 재확인) |
+| `CommandGraphEditModel` | 모든 편집 연산을 한 곳에서 처리: Add/Remove/Move/Connect/Disconnect/Copy/Paste. `Undo.RecordObject` + `SetDirty`. `Undo.undoRedoPerformed` 시 뷰 재구성 |
+| `CommandGraphValidator` | 진입 노드 없음, 포트 중복 연결, Join 입력 부족, 도달 불가 노드, null context(타입 누락), Join 데드락 가능성(Branch 한쪽만 Join 에 연결) 경고, **병렬 구간 내 SavePoint 오류**, identifier 중복 오류, 깨진 그래프 변수 참조 오류. Export 전 필수 실행 |
+| `CommandGraphExporter` | 그래프 → `CommandGraphData` 변환(4.3). 해시 계산, 깊은 복사, Addressables 라벨 지정 |
+| `CommandGraphSaveHook` / `CommandGraphBuildCheck` | 저장 시 자동 export(`AssetModificationProcessor`) / 빌드 전 최신 여부 검사(`IPreprocessBuildWithReport`) |
+| `CommandGraphSettingsPanel` | 그래프 설정 UI: identifier, 진행 정책, `resetFlag`, 시작 조건, 그래프 변수 선언(추가/삭제/이름·타입·초기값), 자동 export 여부 |
+| `GraphVariableReferenceDrawer` | 노드 인스펙터에서 그래프 변수를 이름 드롭다운으로 선택하는 드로어 |
+| `CommandGraph.uss` | 스타일 |
+
+- 기존 `CommandContextContainerEditor(.Impl).cs` 는 정보와 "그래프 열기" 버튼만 남긴 인스펙터로 교체한다.
+- 공용 헬퍼 `Assets/Script/Editor/EditorUtility.cs` 의 `DrawScriptHeader` / `DrawProperty` 를 재사용한다.
+- **이름 충돌 주의**
+  - 프로젝트의 전역 `EditorUtility` 정적 클래스가 에디터 어셈블리 전체에서 `UnityEditor.EditorUtility` 를 가린다.
+  - 그래서 `EditorUtility.SetDirty(...)` 는 컴파일 에러가 난다.
+  - 에디터 코드에서는 `UnityEditor.EditorUtility.SetDirty` 처럼 전체 이름으로 쓴다. 헬퍼 클래스 이름 변경은 범위 밖이므로 하지 않는다.
+- 복사/붙여넣기 시 nodeId 를 새로 발급하고, 선택 범위 내부 엣지만 ID 를 재매핑해 복제한다.
+- (선택) Play Mode 디버그: 에디터 전용 runner 레지스트리를 구독해 실행 중 노드를 하이라이트한다.
+
+## 8. 예상 이슈와 대응
+| 이슈 | 대응 |
+|---|---|
+| `SerializeReference` 대상 클래스 이름 변경/삭제 시 데이터 유실 | 이름 변경 시 `[MovedFrom]` 사용. 타입 누락 노드는 검증기에서 경고하고 그래프에는 "Missing" 노드로 표시 |
+| Undo 후 뷰와 데이터 불일치 | 뷰는 상태를 보유하지 않고, Undo/Redo 시 데이터로부터 전체 재구성 |
+| `PropertyField` 바인딩 경로가 노드 삭제 후 어긋남 | 삭제/재정렬 후 인스펙터 재바인딩 |
+| 줌 시 텍스트 흐림, 대형 그래프 성능 | content `style.scale` + `style.transformOrigin` 사용, 엣지는 단일 요소에서 그림. 줌 범위 제한 |
+| 동기 명령 연속 진입으로 스택 오버플로/무한 루프 | 트램펄린 큐 + 프레임당 진입 상한 Assert |
+| Join 데드락(도착하지 않는 입력) | Join `Any` 모드 제공 + 검증기 경고 |
+| Play Mode 중 에셋 오염 | 에셋은 읽기 전용. 실행 상태는 runner 만 보유 |
+| Assembly-CSharp 은 테스트 asmdef 에서 참조 불가 | 자동 테스트 대신 `script run` 스모크 스크립트로 검증 |
+| 그래프 identifier 중복 | 데이터 로드 시 + 빌드 전 검사에서 검출 |
+| 그래프 수정 후 export 누락 (런타임이 옛 데이터로 동작) | 저장 시 자동 export, 창에 "export 필요" 표시, 빌드 전 해시 비교로 빌드 중단 |
+| 재 export 후 저장된 SavePoint 인덱스 불일치 | `exportVersion` 비교, 다르면 처음부터 + 경고 |
+| 재개 직후 로딩 중 명령 발동 | `SavePoint.waitSceneOnResume` |
+| 커맨드 일시정지가 다른 코드의 `SetGameSpeed` 에 덮어쓰임 | 보고 사항(6.2). `TimeManager` 일시정지 스택은 별도 작업 |
+| `Join Any` 가 무관한 병렬 흐름까지 정지 | fork id 로 형제 흐름만 정지 |
+| 에디터 코드의 `EditorUtility` 이름 충돌 | `UnityEditor.EditorUtility` 전체 이름 사용 |
+| `VisualElement.transform` Obsolete | `style.translate` / `style.scale` 사용 |
+| 코루틴 호스트(`OnEnterScene`) 미연결로 대기 명령 NRE | `SceneInstance.PreLoad` 에서 연결 |
+
+## 9. 질문과 답변 (2026-11-28)
+| # | 질문 | 답변 | 반영 위치 |
+|---|---|---|---|
+| a(1) | 그래프 에셋 로드 방식 | 그래프는 에디터 전용. Export 로 데이터 에셋을 뽑고, 런타임은 데이터 에셋만 로드. Export 로 최신화 자동화 | 4장 |
+| b(2) | `CommandResetFlag` 의미 | 실행 도중 초기화하거나 위치를 저장해 재사용하는 경우가 있음(예: 전투 튜토리얼 패배 → 처음부터 또는 저장 위치부터). 반대로 언제나 초기 상태인 경우도 있음. 그래프 에셋 UI 에서 변경 가능해야 함 | 6.1 |
+| c(3) | SavePoint 저장 위치·시점 | 데이터 작업자가 직접 지정(명령 클래스로). 저장이 없는 경우도 있으며, 그때는 처음부터 | 5.4 |
+| d(4) | `WaitEnterScene` 의도 | 씬 로드 후 기초 로드·생성이 끝난 뒤 다음 명령이 동작하도록 하는 대기 명령(로딩 중 갑작스러운 튜토리얼 방지) | 5.4 |
+| e(5) | `WaitForSeconds` 이름 변경 | 현행 유지 | 5.3 |
+| f(6) | Branch 조건 | 게임 상태 조회형 + 그래프 변수형 둘 다 | 5.5 |
+| 7 | 일시정지를 `TimeManager` 로 통일 | 통일 | 6.2 |
+| 8 | 코루틴 호스트를 `SceneInstance` 에 연결 | 승인(R&D 목적, 전체 검토 후 재고 가능) | 6장 `SceneInstance` 수정 사항 |
+
+### 9.1 추가 질문과 답변 (2026-11-28)
+| # | 질문 | 답변 | 반영 위치 |
+|---|---|---|---|
+| 1 | Branch 조건 종류 | ③ 둘 다(게임 상태 조회 + 그래프 변수) | 5.5 |
+| 2 | 진행 저장소 초기 구현체 | `persistentDataPath` JSON 파일 | 6장 진행 저장소 |
+| 3 | 기존 `CommandResetFlag` 해석 | `UnSaveEnd...` 등 파생값 삭제. `None` 만 있어도 무방 | 6.1 |
+
+### 9.2 남은 질문
+- 없음. 구현 중 새로 생기는 결정 사항은 이 절에 추가하고 사용자에게 묻는다.
+
+## 10. 작업 순서
+1. 런타임
+   - `CommandGraphData`, `CommandContext` 시그니처 변경, `CommandGraphRunner`, 흐름 노드(Branch / Parallel / Join / End)
+   - 그래프 변수, `SetVariable`, `CommandCondition`(`ConstantCondition`, `VariableCondition`)
+   - `WaitForSeconds` 이전, `WaitEnterScene`, `SavePoint`, 진행 정책, `CommandResetFlag` 를 `None` 만 남기고 정리
+   - `ICommandProgressStore` + `JsonFileCommandProgressStore`
+   - 일시정지 `TimeManager` 통일
+   - `SceneInstance` 연결, Addressables 로드
+2. 편집용 데이터와 Export
+   - `CommandGraph`, 검증기, Exporter
+   - 저장 시 자동 export, 빌드 전 검사
+   - 코드로 만든 그래프로 export → 로드 → 실행까지 먼저 검증
+3. 에디터 골격: 창, 캔버스, 줌/팬, 그리드, 노드 표시(읽기 전용), 설정 패널
+4. 편집: 노드 생성/이동/삭제, 포트 연결, 사각 선택, 인스펙터, 타입 선택 드로어, Undo/Redo
+5. 복사/붙여넣기, 스타일, (선택) Play Mode 디버그 하이라이트
+6. 기존 `CommandContextNode` / `CommandContextContainer` / 빈 에셋 2개 제거(확인 후)
+
+각 단계가 끝날 때마다 unity-pipeline 으로 컴파일하고 콘솔 에러 0 을 확인한다.
+
+## 11. 기존 코드에서 발견한 버그
+- 새 구조에서 자연 해소되는 것
+  - `CommandContextContainer.allNodes` 를 채우는 코드가 없다.
+  - `RegisterSavePoint` 가 빈 구현이다.
+  - `BeginCommandConditionType.None` 일 때 `beginCondition` 이 null 이라 `IsBeginCommandBehaviour` 에서 NRE 가 난다.
+  - 빈 리스트에서 `OnStart` 시 인덱스 예외가 난다.
+  - 마지막 명령 완료 후 종료를 통지하지 않는다.
+  - 에디터 `CreateCommandContext` 가 항상 null 을 반환하고, `TryCreateBeginCommandBehaviourCondition` 은 미사용이다.
+- 범위 밖, 보고만 함
+  - `CommandSystem.DelayedInvoke` 가 `WaitForSecondsRealtime` 를 풀에 반환하지 않는다.
+  - `WaitForSeconds` 명령 클래스명이 `UnityEngine.WaitForSeconds` 를 가린다.
+  - `WaitEnterScene` 에 대응 클래스가 없다. 이번 설계 5.4 에서 구현한다.
+  - `CommandContextContainer.asset` 에 구버전 `beginCondition` 필드가 잔존한다.
+  - `CommandSystem.OnEnterScene` 을 호출하는 곳이 없다. 코루틴 경로의 `monoBehaviour` 가 null 이라 `WaitForSeconds` / `RegisterDelayedPause` 실행 시 NRE 가 난다. 새 구조에서 연결(9장 8번).
+  - `CommandSystem.RegisterDelayedPause` 가 같은 identifier 로 두 번 호출되면 `Dictionary.Add` 에서 `ArgumentException` 이 난다.
+  - `CommandSystem.cs` 에 `ENABLE_UNITASK` 블록 안팎으로 `using` 이 중복되어 있다(무해). 미사용 `using UnityEngine.Identifiers` 도 있다.
+
+## 11-1. 참고: 같은 세션에서 발견한 다른 시스템 버그 (CommandSystem 과 무관, 미수정)
+- `Assets/Script/UIBase/UIBase.cs` `ResetVariables`: `SequenceID = SequenceID;` 로 자기 자신을 대입해 `sequenceID` 인자가 반영되지 않는다.
+- `Assets/Script/UIBase/UIController.cs` `CloseUI`
+  - `sequenceDisplayUI` 가 null 일 때 NRE 가 난다.
+  - 닫은 뒤 `sequenceDisplayUI` 를 null 로 되돌리지 않아 다음 대기 UI 가 표시되지 않는다.
+  - `cachedUis.TryGetValue` 실패 시 null 리스트에 `Add` 한다.
+- `UIBaseComparer`: 우선순위만 비교해 같은 우선순위의 순서가 보장되지 않는다.
+- `UIBase.VisibleUI` / `InvisibleUI`: SafeArea 미지정 시 NRE 가 나고, 반복 호출 시 중복 등록된다. 신규 `Assets/Script/UIDesign_Temp/` 의 `UIWindowSafeAreaBinder` 에서는 해결했다.
+
+## 12. 검증 계획
+- 컴파일: `unity command script recompile` → `recompile_status` 가 completed, `console status` 의 consoleErrors 가 0.
+- 런타임 스모크
+  - `AgentScripts/CommandGraphSmoke.cs`(Assets 밖)를 `unity command script run` 으로 실행한다.
+  - 코드로 Parallel → WaitForSeconds ×2 → Join → Branch → End 그래프를 만들고 Play Mode 에서 실행한다.
+  - 진입/완료 순서 로그, Undo 경계 Assert, 동시 2회 실행 독립성을 확인한다.
+  - Export 왕복: 코드로 만든 `CommandGraph` → export → `CommandGraphData` 의 배열과 해시를 확인한다. 그래프를 수정하면 해시가 달라지는지도 확인한다.
+  - 진행 정책
+    - `ResumeFromSavePoint` 그래프: SavePoint 도달 → 정지 → 재실행 시 저장 위치부터 시작하는지, 변수 값이 복원되는지 확인한다.
+    - `ResetProgress` 호출 후에는 처음부터 시작하는지 확인한다.
+    - `AlwaysFromStart` 그래프는 저장 파일이 생기지 않는지 확인한다.
+  - 진행 저장소: JSON 파일을 일부러 깨뜨리거나 `exportVersion` 을 바꾸면 경고 후 처음부터 시작하는지 확인한다(파일은 `persistentDataPath/CommandProgress/`).
+  - Branch: `ConstantCondition` true/false 양쪽과 `SetVariable` → `VariableCondition` 판정을 확인한다.
+  - `WaitEnterScene`: 씬 로드 중에는 대기하고, `SceneInstance.OnStart` 이후 진행하는지 로그로 확인한다.
+- 에디터
+  - 샘플 에셋을 열고 `unity command capture editor_window --window CommandGraphWindow` 로 노드와 연결선 표시를 확인한다.
+  - 편집 후 Undo/Redo 를 하고 `script eval` 로 nodes/edges 수와 ID 를 비교한다.
+- 수동: 줌/팬, 드래그 연결의 조작감은 사용자가 확인한다.
+
+## 13. 새 세션에서 이어 작업할 때 필요한 컨텍스트
+### 13.1 결정 이력
+| 날짜 | 결정 | 근거 |
+|---|---|---|
+| 2026-11-28 | GraphView / Graph Toolkit 제외, UI Toolkit 직접 구현 | 유니티 그래프 도구의 반복 교체 선례. 직접 구현 공수는 Claude 로 상쇄 |
+| 2026-11-28 | 런타임을 분기·병렬 지원 그래프 구조로 재설계 | 블루프린트 수준의 흐름 표현 요구 |
+| 2026-11-28 | 구현 전 설계 문서 우선 작성 | 예상치 못한 이슈 대비, 대화 초기화 후에도 확인 가능하도록 |
+| 2026-11-28 | 그래프(에디터 전용) / 데이터(런타임) 분리 + Export 자동화 | 9장 답변 a |
+| 2026-11-28 | 진행 정책을 그래프 설정 UI 로, SavePoint·WaitEnterScene 을 명령으로 | 9장 답변 b, c, d |
+| 2026-11-28 | `WaitForSeconds` 이름 유지, 일시정지 `TimeManager` 통일, `SceneInstance` 연결 승인 | 9장 답변 e, 7, 8 |
+| 2026-11-28 | 이후 응답은 한국어로 | 사용자 요청 |
+| 2026-11-28 | Branch 조건은 게임 상태 조회형 + 그래프 변수형 둘 다 | 9.1 답변 1 |
+| 2026-11-28 | 진행 저장소는 `persistentDataPath` JSON 파일 | 9.1 답변 2 |
+| 2026-11-28 | `CommandResetFlag` 는 `None` 만 유지, 파생값 삭제 | 9.1 답변 3 |
+
+### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
+- 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.
+- Assert 로 전제 조건을 확인한다. null 체크는 의도된 null 에만 쓴다. GameObject 계열 null 체크는 추가 전에 사용자에게 묻는다. try/catch 는 요청 시에만 쓴다. 단, I/O·세이브·Addressables 로드 실패는 명시적으로 처리한다.
+- 이 설계에서 try/catch 를 쓰는 곳은 `JsonFileCommandProgressStore` 내부의 파일 I/O 호출 **한 곳뿐**이다. 그 외에는 추가하지 않는다.
+- C# 수정 후 unity-pipeline 으로 컴파일하고 콘솔 에러 0 을 확인한다.
+
+### 13.3 작업 환경 메모
+- unity CLI 는 `--project-path .` 를 주어야 프로세스 전체 검사를 건너뛴다(프로젝트 루트에서 실행).
+- 컴파일 전 `unity command editor set_auto_tick --enabled true` 를 켠다. 끄면 컴파일이 `compiling` 상태로 멈춘 적이 있다. 작업 후에는 다시 끈다.
+- `console get --level error` 는 과거 이력도 반환한다. 현재 에러 수는 `console status` 의 `groundTruth.consoleErrors` 로 판단한다.
+- Bash 에서 한글·따옴표가 많은 C# 을 heredoc 으로 쓰면 파싱에 실패한 적이 있다. 파일 작성은 Write 도구를 쓴다. 이 PC 에서는 `python` 실행이 불가했다.
+- API 검사 스크립트는 리플렉션으로 Obsolete / Experimental 을 확인한다. 같은 방식으로 `unity command script eval --file <파일>` 을 실행하면 재검증할 수 있다. 스크립트는 Assets 밖에 둔다.
+
+### 13.4 구현 가능성 재검토 결론 (2026-11-28)
+- **구현 가능**
+  - 사용할 에디터 API 는 모두 6000.3 에서 비실험·비 Obsolete 로 확인했다.
+  - `VisualElement.transform` 만 Obsolete 라 대체 API 로 설계를 수정했다.
+- 설계 보완 사항(이번 재검토에서 반영)
+  - 조회 정보는 export 시 데이터 에셋에 미리 계산해 둔다(런타임 캐시 없음)
+  - fork id 기반 `Join Any` 정지 범위와 Undo 경계
+  - Join 카운트 초기화
+  - 코루틴 호스트 연결
+  - `BeginCommandCondition` 시그니처 변경
+  - 중첩 `SerializeReference` 타입 선택 드로어
+  - `EditorUtility` 이름 충돌 회피
+  - 정적 상태 초기화 조건
+- 구현 착수 조건
+  - 9장과 9.1 의 질문은 모두 답변을 받았다(2026-11-28). 남은 질문은 없다.
+  - 0장의 진행 현황 표 기준으로 1단계부터 착수할 수 있다.

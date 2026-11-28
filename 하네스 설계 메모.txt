@@ -32,7 +32,6 @@ Tech Requirement.md를 참고하여 잘못 작성된 코드 여부 확인
 콘텐츠 BluePrint
 게임 내 개발될 콘텐츠(흔히 말하는 성장 콘텐츠 뿐만아닌 전투 시스템도 이에 포함)들의 정의서
 언제든지 수정 가능하며 수정될때 마다 수정 내역을 반드시 기록
-수정이 된 경우 에이전트를 전부 한번씩 돌아야함
 
 Tech Requirement 관련.md
 Unity와 C#관련 사용하지 말아야할 내용이 1순위 정의
@@ -41,3 +40,31 @@ Unity와 C#관련 사용하지 말아야할 내용이 1순위 정의
 공통 함수 시그니쳐 헤더.md
 중복 함수 줄이기용 시그니쳐 헤더 체크(구현자 기준으로 넣으면 너무 과다한 콘텍스트 사용이 예상됨)
 함수 시그니쳐만 확인하여 유사성이 있어보이는지 여부 확인
+
+추가 개선 및 재 설계 사항
+Blueprint의 개념을 좀 더 분리..?
+1) Product Spec 사용자 경험 / 게임 기획 관점
+2) System Design 시스템 구조 관점
+3) Implementation Contract 구현자가 실제 보는 계약 문서
+
+QA 역할 좀 더 정의 - 아직 해당 부분을 AI로 대체하는 구조가 빈약함
+
+AI 개발 단위에서의 상태 정의
+어떤 기능이
+어느 상태인지
+누가 수정 중인지
+승인되었는지
+구현 완료인지
+QA 완료인지
+어딘가에서 실패했을때 동작을 어떻게 처리할 것인지
+상태 머신이 반드시 필요하다.
+
+https://wikidocs.net/346793
+
+// ❌ 현재 코드
+float leftLength = fabs(arrProj[0].Dot(vNormal)) + fabs(arrProj[1].Dot(vNormal)) * 0.5f;
+float rightLength = fabs(arrProj[2].Dot(vNormal)) + fabs(arrProj[3].Dot(vNormal)) * 0.5f;
+
+// ✅ 수정된 코드
+float leftLength = (fabs(arrProj[0].Dot(vNormal)) + fabs(arrProj[1].Dot(vNormal))) * 0.5f;
+float rightLength = (fabs(arrProj[2].Dot(vNormal)) + fabs(arrProj[3].Dot(vNormal))) * 0.5f;

@@ -73,7 +73,7 @@ public class PreSceneLoadProcess
             int singleAssetLoadCount = singleAssetNames.Count;
             for (int i = 0; i < singleAssetLoadCount; i++)
             {
-                loader.LoadAssetAsync<UnityEngine.Object>(singleAssetNames[i], AssetLoadSuccess, OnSingleAssetLoadFailed);
+                loader.LoadAssetAsync<UnityEngine.Object>(singleAssetNames[i], AssetLoadSuccess);
             }
         }
 
@@ -150,20 +150,6 @@ public class PreSceneLoadProcess
 #if UNITY_EDITOR
         Debug.Log($"Load Success: {sprite.name}");
 #endif
-        OnLoadProcessEnd();
-    }
-
-    private void AssetLoadSuccess(string name)
-    {
-#if UNITY_EDITOR
-        Debug.Log($"Load Success: {name}");
-#endif
-        OnLoadProcessEnd();
-    }
-
-    private void OnSingleAssetLoadFailed(string name)
-    {
-        Debug.LogError($"Load Failed: {name}");
         OnLoadProcessEnd();
     }
     #endregion
