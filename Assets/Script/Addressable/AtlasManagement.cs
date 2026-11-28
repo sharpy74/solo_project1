@@ -89,10 +89,6 @@ public class AtlasManagement
             {
                 _atlasInfos.Add(new AtlasInfo(atlasName, atlas));
                 Debug.Log($"{atlasName} : Load Success!");
-            },
-            (string name) =>
-            {
-                Debug.LogError($"{atlasName} : Load Failed!");
             });
         }
         else
