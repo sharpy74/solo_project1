@@ -1,6 +1,6 @@
 # CommandSystem 그래프 노드 에디터 설계 (UI Toolkit 직접 구현 + 분기·병렬 런타임)
 
-> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **설계 확정, 구현 전** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
+> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **1단계(런타임) 구현 완료, 2단계 대기** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
 1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
@@ -16,7 +16,7 @@
 ### 진행 현황
 | 단계 (10장) | 상태 | 비고 |
 |---|---|---|
-| 1. 런타임 | 대기 | |
+| 1. 런타임 | 완료 (2026-11-28) | 스모크 20/20 통과(`AgentScripts/CommandGraphSmoke.cs`). 범위 추가: `GameManager.LoadScene` (9.2-4) |
 | 2. 편집용 데이터와 Export | 대기 | |
 | 3. 에디터 골격 | 대기 | |
 | 4. 편집 기능 | 대기 | |
@@ -34,8 +34,8 @@
 | 파일 | 처리 |
 |---|---|
 | `CommandContext.cs` | 수정: 데이터 전용, `CommandExecution` 기반 시그니처(5.1) |
-| `CommandContextNode.cs` | 6단계에서 삭제(그래프 노드로 대체) |
-| `CommandContextContainer.cs` | 6단계에서 삭제(`CommandGraph` / `CommandGraphData` 로 대체) |
+| `CommandContextNode.cs` | 1단계에서 실행 메서드 제거(직렬화 필드만 유지, 9.2-1), 6단계에서 삭제(그래프 노드로 대체) |
+| `CommandContextContainer.cs` | 1단계에서 실행 메서드 제거(직렬화 필드만 유지, 9.2-1, 파일 인코딩 CP949 → UTF-8), 6단계에서 삭제(`CommandGraph` / `CommandGraphData` 로 대체) |
 | `BeginCommandCondition.cs` | 수정: `IsBeginAble(CommandGraphData)` (6.3) |
 | `CommandSystem.cs` | 수정: 레지스트리, 로드, runner 관리, `WaitForSeconds` 콜백 시그니처, `OnEnterScene` / `OnExitScene` / `NotifySceneStarted` / `ResetProgress` |
 | `Command/WaitForSeconds.cs` | 수정: 새 시그니처, 이름 유지 |
@@ -45,6 +45,8 @@
 | `RequireImplement/CommandSystem.Impl.cs` | 수정: 일시정지를 `TimeManager` 로(6.2) |
 | `Editor/CommandContextContainerEditor(.Impl).cs` | 2~3단계에서 그래프 열기 인스펙터로 교체, 6단계에서 정리 |
 | 범위 밖 수정(승인됨) | `Assets/Script/Scene/SceneInstance.cs` (6장 `SceneInstance` 수정 사항) |
+| 범위 밖 수정(승인됨, 1단계 중 추가) | `Assets/Script/Manager/GameManager.cs` (`LoadScene` 추가), `Assets/Script/Scene/Title.cs` (`GameManager.LoadScene` 사용) — 9.2-4 |
+| 1단계 신규 파일 | `Graph/CommandGraphData.cs`, `Runtime/`(`CommandGraphRunner`, `CommandExecution`, `CommandContextState`, `CommandGraphVariables`), `Condition/`(`CommandCondition`, `ConstantCondition`, `VariableCondition`), `Command/Flow/`(`Branch`, `Parallel`, `Join`, `End`), `Command/`(`SetVariable`, `WaitEnterScene`, `SavePoint`), `Progress/`(`ICommandProgressStore`, `CommandProgressRecord`, `JsonFileCommandProgressStore`) |
 | 범위 밖 변경(자동) | Addressables 설정 에셋: export 시 라벨 `CommandData` 지정(4.3) |
 
 ## 2. 기술 선택과 근거
@@ -111,6 +113,8 @@
   - `[SerializeReference] CommandContext[] contexts`
   - `int[] outputOffsets` + `int[] outputTargets` (노드별 출력 포트 → 대상 인덱스, 연결 없음은 -1)
   - `int[] incomingCounts` (Join 용), `int[] forkOwners` (Parallel/Join 짝, 6장 fork id)
+    - 구현(1단계): `outputOffsets` 길이는 노드 수 + 1(누적 합). `forkOwners[i]` 는 Join 노드면 짝 Parallel 인덱스, 그 외·짝 없음은 -1. 짝 없는 Join 은 Branch 경로 합류 같은 **단순 합류**로 동작하고 fork 를 건드리지 않는다(9.2-5).
+    - 에디터 전용 `EditorSetContent(EditorContent)` 로 전체를 채운다(Exporter·스모크 공용, 배열 정합성 Assert).
   - `string sourceGraphGuid`, `string sourceHash`, `int exportVersion` (최신 여부 판정)
 - 런타임 코드는 이 에셋을 **읽기만** 한다.
 
@@ -270,6 +274,10 @@
   - **`CommandSystem.OnEnterScene(MonoBehaviour)` 를 호출하는 곳이 없다.**
     - 코루틴 경로에서 `monoBehaviour` 가 null 이라, `WaitForSeconds` 실행 시 NRE 가 난다.
     - `SceneInstance.PreLoad` 에서 `CommandSystem.OnEnterScene(this)` 를 호출하도록 연결한다. 씬 종료 시 `SceneInstance.Release` 에서 활성 runner 를 정리한다.
+  - **`SceneInstance.Release` 가 호출되지 않던 문제 (1단계에서 발견, 9.2-4)**
+    - Single 모드 전환은 `sceneUnloaded`(이전 씬 오브젝트 파괴) → `activeSceneChanged` 순서라, `GameManager.ActiveSceneChanged` 의 `if (sceneInstance != null)` 이 항상 거짓이었다.
+    - `GameManager.LoadScene(sceneName)` 을 추가해 **로드 요청 전에** `Release` 를 호출한다. `ActiveSceneChanged` 는 더 이상 `Release` 를 부르지 않고, 이 경로를 거치지 않은 전환을 Assert 로 검출한다. 씬 전환은 반드시 `GameManager.LoadScene` 을 쓴다.
+    - 주의: `Release` 후 실제 씬 교체까지 1프레임 동안 이전 씬의 `Update` 가 더 돈다(Title 에서는 영향 없음).
   - `BeginCommandCondition.IsBeginAble(CommandContextNode)` 는 제거되는 타입을 받는다. 런타임에서 조회하는 것은 데이터 에셋이므로 `IsBeginAble(CommandGraphData)` 로 시그니처를 바꾼다.
   - 정적 상태 초기화
     - 현재 Enter Play Mode Options 는 꺼져 있다(`ProjectSettings/EditorSettings.asset`, `m_EnterPlayModeOptionsEnabled: 0`). 따라서 Play Mode 진입 시 도메인 리로드로 정적 상태가 초기화된다.
@@ -354,8 +362,26 @@
 | 2 | 진행 저장소 초기 구현체 | `persistentDataPath` JSON 파일 | 6장 진행 저장소 |
 | 3 | 기존 `CommandResetFlag` 해석 | `UnSaveEnd...` 등 파생값 삭제. `None` 만 있어도 무방 | 6.1 |
 
-### 9.2 남은 질문
-- 없음. 구현 중 새로 생기는 결정 사항은 이 절에 추가하고 사용자에게 묻는다.
+### 9.2 구현 중 결정 사항 (1단계, 2026-11-28)
+| # | 질문 / 사안 | 결정 | 반영 위치 |
+|---|---|---|---|
+| 1 | 시그니처 변경으로 컴파일이 깨지는 `CommandContextNode` / `CommandContextContainer` 처리 | 1단계에서는 실행 메서드만 제거하고 직렬화 필드·인스펙터는 유지. 파일 삭제는 6단계 | 1.1 |
+| 2 | 시작 조건 Once + 정책 AlwaysFromStart 의 완료 기록 | Once(`RequiresCompletionRecord`)가 있으면 정책과 무관하게 **완료 플래그만** 저장. SavePoint 위치는 저장 안 함. "AlwaysFromStart 는 파일 없음" 검증은 Once 없는 그래프에만 적용 | 6.1, `OnceBeginCondition` |
+| 3 | 스모크 스크립트 커밋 | `AgentScripts/CommandGraphSmoke.cs` 커밋에 포함 | 12장 |
+| 4 | `SceneInstance.Release` 미호출(기존 버그) | `GameManager` 도 수정: `LoadScene` 추가, `Title` 이 사용 | 6.3 |
+| 5 | (구현 세부, 보고) 짝 없는 Join | 단순 합류로 동작. Join Any 가 무관한 형제 흐름을 정지시키지 않도록 함 | 4.2 |
+| 6 | (구현 세부, 보고) 범위 밖 Undo | Assert 후 요청만 버리고 현재 노드 유지(흐름이 멈춘 채 남지 않게) | 6장 Undo |
+| 7 | (구현 세부, 보고) 프레임당 진입 상한(4096) 초과 | Assert 후 runner 스스로 중단하고 `CommandSystem` 에 통지해 레지스트리에서 정리. 진행 기록은 건드리지 않음 | 6장 트램펄린 |
+| 8 | (구현 세부, 보고) `JsonFileCommandProgressStore` 의 try 범위 | 파일 읽기와 같은 블록에서 `JsonUtility.FromJson`(파손 JSON 예외)까지 처리 | 6장 진행 저장소, 13.2 |
+| 9 | (구현 세부, 보고) `WaitForSeconds` 시간 기준 | 기존과 같이 실시간(`WaitForSecondsRealtime`). 일시정지(GameSpeed 0) 중에도 흐른다. 게임 시간 기준이 필요하면 별도 결정 | 5.3 |
+
+- 남은 질문: 없음. 구현 중 새로 생기는 결정 사항은 이 절에 추가하고 사용자에게 묻는다.
+
+#### 1단계 런타임 API 요약 (다음 단계 참고)
+- `CommandSystem`: `OnEnterScene` / `NotifySceneStarted` / `OnExitScene`, `CreateNewCommandBehaviour(identifier)`, `ResetProgress`, `IsCompleted`, `RegisterGraphData`(로드 콜백·테스트), `IsSceneStarted`, `IsDataLoaded`, `ActiveRunnerCount`, `ProgressStore`, `COMMAND_DATA_LABEL = "CommandData"`.
+- `CommandContext`: `OutputPortCount`, `GetOutputPortName`, `CreateState`, `OnEnter/OnExit/OnStop(CommandExecution)`.
+- `CommandExecution`: `Complete(port)`, `Undo(count)`, `GetState<T>()`, `Generation` + `IsValid(generation)`(비동기 콜백 무효화), `Variables`, `ConditionContext`, `IsResumeEntry`. 흐름 노드 전용 `EndFlow` / `Fork` / `ArriveJoin` 은 internal.
+- 그래프 변수 참조는 `CommandVariableReference`(이름·타입·인덱스). Exporter(2단계)가 이름으로 인덱스를 채운다.
 
 ## 10. 작업 순서
 1. 런타임
@@ -385,13 +411,21 @@
   - 마지막 명령 완료 후 종료를 통지하지 않는다.
   - 에디터 `CreateCommandContext` 가 항상 null 을 반환하고, `TryCreateBeginCommandBehaviourCondition` 은 미사용이다.
 - 범위 밖, 보고만 함
-  - `CommandSystem.DelayedInvoke` 가 `WaitForSecondsRealtime` 를 풀에 반환하지 않는다.
+  - ~~`CommandSystem.DelayedInvoke` 가 `WaitForSecondsRealtime` 를 풀에 반환하지 않는다.~~ → 1단계에서 `WaitForSeconds` 재작성 시 함께 수정.
   - `WaitForSeconds` 명령 클래스명이 `UnityEngine.WaitForSeconds` 를 가린다.
-  - `WaitEnterScene` 에 대응 클래스가 없다. 이번 설계 5.4 에서 구현한다.
+  - ~~`WaitEnterScene` 에 대응 클래스가 없다.~~ → 1단계에서 구현.
   - `CommandContextContainer.asset` 에 구버전 `beginCondition` 필드가 잔존한다.
-  - `CommandSystem.OnEnterScene` 을 호출하는 곳이 없다. 코루틴 경로의 `monoBehaviour` 가 null 이라 `WaitForSeconds` / `RegisterDelayedPause` 실행 시 NRE 가 난다. 새 구조에서 연결(9장 8번).
+  - ~~`CommandSystem.OnEnterScene` 을 호출하는 곳이 없다.~~ → 1단계에서 `SceneInstance.PreLoad` 에 연결.
   - `CommandSystem.RegisterDelayedPause` 가 같은 identifier 로 두 번 호출되면 `Dictionary.Add` 에서 `ArgumentException` 이 난다.
-  - `CommandSystem.cs` 에 `ENABLE_UNITASK` 블록 안팎으로 `using` 이 중복되어 있다(무해). 미사용 `using UnityEngine.Identifiers` 도 있다.
+  - ~~`CommandSystem.cs` 의 `using` 중복, 미사용 `using UnityEngine.Identifiers`~~ → 1단계에서 정리.
+  - `RegisterDelayedPause` 코루틴은 씬 종료 시 정리되지 않는다(`EXECUTED_PAUSE_COROUTINES` 잔존). 일시정지 중 씬이 바뀌면 카운트가 남을 수 있다.
+- 1단계에서 새로 발견 (CommandSystem 밖)
+  - ~~`GameManager.ActiveSceneChanged` 에서 `SceneInstance.Release` 가 호출되지 않는다~~ → 사용자 승인으로 수정(9.2-4).
+  - `PreSceneLoadProcess.ReleaseLoadedAssets` 가 `spriteLabelNames`(`IngameSprite`) 를 해제하지 않는다. Battle 을 두 번째 로드하면 `AddressableBundleLoader` 의 `Asset Name: Icon/*.png` Assert 가 50개 난다(스모크 12번에서 확인, 현재 게임 흐름에는 재로드가 없음).
+  - `TimeManager.Init` 을 호출하는 곳이 없다. `Manager<T>.Instance` 는 `new T()` 만 하므로 `GameSpeed` 초기값이 1.0 이 아니라 0 이다(Battle 이 직접 설정해서 드러나지 않음).
+  - `GameManager.UnRegisterUpdateableManager` 가 `Remove` 대신 `Add` 를 한다. `GameManager.ClearData` 는 `managers` 를 두 번 순회하고 `updateableManagers` 는 순회하지 않는다.
+  - `Title` 은 `SetPreLoadState` 를 거치지 않고 `PreLoad` 에서 `OnStart` 를 직접 호출하므로 `IsStarted` / `NotifySceneStarted` 가 발생하지 않는다(Title 에서 `WaitEnterScene` 은 영원히 대기).
+  - `AddressableBundleLoader.LoadAssetsAsync` 는 위치 조회 자체가 실패하면 예외를 던진다. try/catch 금지 규칙 때문에 `CommandSystem` 은 이를 명시 처리하지 못하고 로드 상태가 Loading 에 머문다(개별 에셋 실패 = null 결과는 처리함).
 
 ## 11-1. 참고: 같은 세션에서 발견한 다른 시스템 버그 (CommandSystem 과 무관, 미수정)
 - `Assets/Script/UIBase/UIBase.cs` `ResetVariables`: `SequenceID = SequenceID;` 로 자기 자신을 대입해 `sequenceID` 인자가 반영되지 않는다.
@@ -435,11 +469,14 @@
 | 2026-11-28 | Branch 조건은 게임 상태 조회형 + 그래프 변수형 둘 다 | 9.1 답변 1 |
 | 2026-11-28 | 진행 저장소는 `persistentDataPath` JSON 파일 | 9.1 답변 2 |
 | 2026-11-28 | `CommandResetFlag` 는 `None` 만 유지, 파생값 삭제 | 9.1 답변 3 |
+| 2026-11-28 | `com.unity.pipeline` 1.0.1 설치(별도 커밋) | manifest 에 없어 unity-pipeline 연결 불가였음 |
+| 2026-11-28 | 구 Node/Container 는 필드만 유지, Once 는 완료 기록만 저장, 스모크 커밋 포함 | 9.2-1~3 |
+| 2026-11-28 | `GameManager.LoadScene` 추가로 `SceneInstance.Release` 호출 보장 | 9.2-4 |
 
 ### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
 - 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.
 - Assert 로 전제 조건을 확인한다. null 체크는 의도된 null 에만 쓴다. GameObject 계열 null 체크는 추가 전에 사용자에게 묻는다. try/catch 는 요청 시에만 쓴다. 단, I/O·세이브·Addressables 로드 실패는 명시적으로 처리한다.
-- 이 설계에서 try/catch 를 쓰는 곳은 `JsonFileCommandProgressStore` 내부의 파일 I/O 호출 **한 곳뿐**이다. 그 외에는 추가하지 않는다.
+- 이 설계에서 try/catch 를 쓰는 곳은 `JsonFileCommandProgressStore` 내부의 파일 I/O 호출 **한 곳뿐**이다(읽기 블록에는 저장 파일 파싱 `JsonUtility.FromJson` 포함, 9.2-8). 그 외에는 추가하지 않는다.
 - C# 수정 후 unity-pipeline 으로 컴파일하고 콘솔 에러 0 을 확인한다.
 
 ### 13.3 작업 환경 메모
@@ -447,6 +484,8 @@
 - 컴파일 전 `unity command editor set_auto_tick --enabled true` 를 켠다. 끄면 컴파일이 `compiling` 상태로 멈춘 적이 있다. 작업 후에는 다시 끈다.
 - `console get --level error` 는 과거 이력도 반환한다. 현재 에러 수는 `console status` 의 `groundTruth.consoleErrors` 로 판단한다.
 - Bash 에서 한글·따옴표가 많은 C# 을 heredoc 으로 쓰면 파싱에 실패한 적이 있다. 파일 작성은 Write 도구를 쓴다. 이 PC 에서는 `python` 실행이 불가했다.
+- 스모크 실행 순서: `Assets/Scenes/Title.unity` 를 연다 → `editor.playmode start` → Battle 의 `CommandSystem.IsSceneStarted` 가 true 가 될 때까지 대기 → `unity command script run --file AgentScripts/CommandGraphSmoke.cs --entry CommandGraphSmoke.Run --timeout 120`. 의도된 Assert 2개·Error 1개·Warning 1개가 나고, 12번(Battle 재로드)에서 11장의 `IngameSprite` 미해제로 `Asset Name: Icon/*.png` Assert 가 난다. 끝나면 Play Mode 종료 후 콘솔을 비우고 재컴파일로 에러 0 을 확인한다.
+- `script eval` 인자에 작은따옴표 문자열을 쓰면 C# 문자 리터럴로 해석되어 실패한다. 큰따옴표를 쓰고 셸 인자는 작은따옴표로 감싼다.
 - API 검사 스크립트는 리플렉션으로 Obsolete / Experimental 을 확인한다. 같은 방식으로 `unity command script eval --file <파일>` 을 실행하면 재검증할 수 있다. 스크립트는 Assets 밖에 둔다.
 
 ### 13.4 구현 가능성 재검토 결론 (2026-11-28)
