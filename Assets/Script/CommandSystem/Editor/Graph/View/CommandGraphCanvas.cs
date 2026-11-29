@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -39,6 +40,15 @@ public sealed class CommandGraphCanvas : VisualElement
     public IReadOnlyList<CommandNodeView> NodeViews => nodeViewList;
     public CommandEdgeLayer EdgeLayer => edgeLayer;
 
+    /// <summary>편집 모델. 그래프를 연결하기 전에는 null(의도된 상태)이며, 그동안 편집 조작은 무시된다.</summary>
+    public CommandGraphEditModel EditModel { get; private set; }
+    public CommandGraphSelection Selection { get; private set; }
+
+    /// <summary>노드 생성 메뉴를 띄울 창. 메뉴 위치를 화면 좌표로 바꾸는 데 쓴다.</summary>
+    public EditorWindow HostWindow { get; set; }
+
+    private Vector2 lastPointerPanel;
+
     public CommandGraphCanvas()
     {
         AddToClassList(USS_CLASS);
@@ -55,8 +65,19 @@ public sealed class CommandGraphCanvas : VisualElement
         content.style.transformOrigin = new TransformOrigin(0.0f, 0.0f, 0.0f);
         Add(content);
 
+        // 각 조작기는 시작 조건(버튼·수정키·대상 요소)이 서로 겹치지 않는다.
+        // 팬: 중클릭 / Alt+좌클릭, 연결: 포트 위 좌클릭, 노드 이동: 노드 본체 좌클릭, 사각 선택: 빈 곳 좌클릭.
         this.AddManipulator(new PanZoomManipulator(this));
+        this.AddManipulator(new EdgeConnectManipulator(this));
+        this.AddManipulator(new NodeDragManipulator(this));
+        this.AddManipulator(new RectSelectManipulator(this));
+        this.AddManipulator(new ContextualMenuManipulator(BuildContextMenu));
+
         RegisterCallback<GeometryChangedEvent>(OnCanvasGeometryChanged);
+        RegisterCallback<PointerMoveEvent>(OnPointerMoveTrack, TrickleDown.TrickleDown);
+        RegisterCallback<KeyDownEvent>(OnKeyDown);
+        RegisterCallback<ValidateCommandEvent>(OnValidateCommand);
+        RegisterCallback<ExecuteCommandEvent>(OnExecuteCommand);
 
         ApplyView();
     }
@@ -86,8 +107,324 @@ public sealed class CommandGraphCanvas : VisualElement
         }
 
         UpdatePortConnections(graph);
+        ApplySelection();
         edgeLayer.MarkDirtyRepaint();
     }
+
+    /// <summary>편집 모델과 선택을 연결한다. 그래프가 바뀔 때마다 창이 호출한다.</summary>
+    public void SetEditContext(CommandGraphEditModel model, CommandGraphSelection selection)
+    {
+        Debug.Assert(model != null && selection != null);
+
+        if (Selection != null)
+        {
+            Selection.Changed -= ApplySelection;
+        }
+
+        EditModel = model;
+        Selection = selection;
+        Selection.Changed += ApplySelection;
+        ApplySelection();
+    }
+
+    /// <summary>선택 상태를 노드 뷰에 반영한다.</summary>
+    public void ApplySelection()
+    {
+        int viewCount = nodeViewList.Count;
+        for (int i = 0; i < viewCount; i++)
+        {
+            CommandNodeView view = nodeViewList[i];
+            view.SetSelected(Selection != null && Selection.Contains(view.NodeId));
+        }
+    }
+
+    /// <summary>노드 뷰의 캔버스 좌표 사각형.</summary>
+    public Rect GetNodeCanvasRect(CommandNodeView view)
+    {
+        Rect rect = view.layout;
+        return new Rect(rect.position * scale + translate, rect.size * scale);
+    }
+
+    /// <summary>요소 자신 또는 부모 중 노드 뷰를 찾는다. 없으면 null.</summary>
+    public static CommandNodeView FindNodeViewOf(VisualElement element)
+    {
+        for (VisualElement current = element; current != null; current = current.parent)
+        {
+            if (current is CommandNodeView node)
+            {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>요소 자신 또는 부모 중 포트 뷰를 찾는다. 없으면 null.</summary>
+    public static CommandPortView FindPortViewOf(VisualElement element)
+    {
+        for (VisualElement current = element; current != null; current = current.parent)
+        {
+            if (current is CommandPortView port)
+            {
+                return port;
+            }
+            if (current is CommandNodeView)
+            {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    #region 편집 명령
+
+    /// <summary>패널 좌표 위치에 노드 생성 메뉴를 연다.</summary>
+    public void OpenCreateMenu(Vector2 panelPosition, Action<Type> onSelected)
+    {
+        Debug.Assert(HostWindow != null, "HostWindow 가 지정되지 않았습니다.");
+        CommandNodeCreateDropdown.Show(HostWindow, panelPosition, onSelected);
+    }
+
+    /// <summary>패널 좌표 위치에 노드를 만드는 생성 메뉴를 연다. 만든 노드를 선택한다.</summary>
+    public void OpenCreateMenuAt(Vector2 panelPosition)
+    {
+        if (EditModel == null)
+        {
+            return;
+        }
+
+        Vector2 graphPosition = CanvasToGraph(this.WorldToLocal(panelPosition));
+        OpenCreateMenu(panelPosition, type =>
+        {
+            int id = EditModel.AddNode(type, graphPosition);
+            Selection.Set(id);
+        });
+    }
+
+    public void DeleteSelection()
+    {
+        if (EditModel == null || Selection.Count == 0)
+        {
+            return;
+        }
+
+        List<int> ids = new List<int>(Selection.Ids);
+        Selection.Clear();
+        EditModel.RemoveNodes(ids);
+    }
+
+    public void SelectAll()
+    {
+        if (Selection == null)
+        {
+            return;
+        }
+
+        List<int> ids = new List<int>(nodeViewList.Count);
+        int viewCount = nodeViewList.Count;
+        for (int i = 0; i < viewCount; i++)
+        {
+            ids.Add(nodeViewList[i].NodeId);
+        }
+        Selection.SetRange(ids);
+    }
+
+    /// <summary>선택한 노드가 있으면 그 노드들을, 없으면 전체를 화면에 맞춘다.</summary>
+    public void FrameSelection()
+    {
+        if (Selection == null || Selection.Count == 0 || !IsLayoutReady())
+        {
+            FrameAll();
+            return;
+        }
+
+        bool hasBounds = false;
+        Rect bounds = default;
+        IReadOnlyList<int> ids = Selection.Ids;
+        for (int i = 0; i < ids.Count; i++)
+        {
+            CommandNodeView view = FindNodeViewOrNull(ids[i]);
+            if (view == null)
+            {
+                continue;
+            }
+
+            Rect rect = view.layout;
+            bounds = hasBounds
+                ? Rect.MinMaxRect(Mathf.Min(bounds.xMin, rect.xMin), Mathf.Min(bounds.yMin, rect.yMin), Mathf.Max(bounds.xMax, rect.xMax), Mathf.Max(bounds.yMax, rect.yMax))
+                : rect;
+            hasBounds = true;
+        }
+
+        if (hasBounds)
+        {
+            FrameRect(bounds, 1.0f);
+        }
+        else
+        {
+            FrameAll();
+        }
+    }
+
+    private void BuildContextMenu(ContextualMenuPopulateEvent evt)
+    {
+        if (EditModel == null)
+        {
+            return;
+        }
+
+        Vector2 panelPosition = evt.mousePosition;
+        VisualElement element = evt.target as VisualElement;
+        CommandPortView port = FindPortViewOf(element);
+        CommandNodeView node = FindNodeViewOf(element);
+
+        if (port != null)
+        {
+            int nodeId = port.Node.NodeId;
+            if (port.Direction == CommandPortDirection.Output)
+            {
+                int portIndex = port.PortIndex;
+                evt.menu.AppendAction("연결 해제", _ => EditModel.Disconnect(nodeId, portIndex),
+                    HasEdgeFrom(nodeId, portIndex) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+            }
+            else
+            {
+                evt.menu.AppendAction("들어오는 연결 모두 해제", _ => EditModel.DisconnectInput(nodeId),
+                    HasEdgeTo(nodeId) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+            }
+            evt.StopPropagation();
+            return;
+        }
+
+        if (node != null)
+        {
+            // 선택되지 않은 노드를 우클릭하면 그 노드만 선택한다.
+            if (!Selection.Contains(node.NodeId))
+            {
+                Selection.Set(node.NodeId);
+            }
+
+            int nodeId = node.NodeId;
+            bool isEntry = EditModel.Graph.EntryNodeId == nodeId;
+            evt.menu.AppendAction("진입 노드로 지정", _ => EditModel.SetEntryNode(nodeId),
+                isEntry ? DropdownMenuAction.Status.Checked | DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
+            evt.menu.AppendAction("들어오는 연결 모두 해제", _ => EditModel.DisconnectInput(nodeId),
+                HasEdgeTo(nodeId) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+            evt.menu.AppendSeparator();
+            evt.menu.AppendAction(Selection.Count > 1 ? $"선택한 노드 {Selection.Count}개 삭제" : "삭제", _ => DeleteSelection());
+            evt.menu.AppendAction("선택한 노드 보기", _ => FrameSelection());
+            evt.StopPropagation();
+            return;
+        }
+
+        evt.menu.AppendAction("노드 추가", _ => OpenCreateMenuAt(panelPosition));
+        evt.menu.AppendAction("전체 보기", _ => FrameAll());
+        evt.menu.AppendAction("모두 선택", _ => SelectAll());
+        evt.StopPropagation();
+    }
+
+    private bool HasEdgeFrom(int nodeId, int port)
+    {
+        IReadOnlyList<CommandGraphEdge> edges = EditModel.Graph.Edges;
+        for (int i = 0; i < edges.Count; i++)
+        {
+            if (edges[i].FromNodeId == nodeId && edges[i].FromPort == port)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool HasEdgeTo(int nodeId)
+    {
+        IReadOnlyList<CommandGraphEdge> edges = EditModel.Graph.Edges;
+        for (int i = 0; i < edges.Count; i++)
+        {
+            if (edges[i].ToNodeId == nodeId)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void OnPointerMoveTrack(PointerMoveEvent evt)
+    {
+        lastPointerPanel = evt.position;
+    }
+
+    private void OnKeyDown(KeyDownEvent evt)
+    {
+        if (EditModel == null)
+        {
+            return;
+        }
+
+        // Space: 마지막 포인터 위치에 노드 생성 메뉴. 삭제·전체 선택·프레임은 명령 이벤트로 처리한다.
+        if (evt.keyCode == KeyCode.Space && !evt.actionKey && !evt.altKey)
+        {
+            OpenCreateMenuAt(worldBound.Contains(lastPointerPanel) ? lastPointerPanel : worldBound.center);
+            evt.StopPropagation();
+        }
+        else if (evt.keyCode == KeyCode.Escape)
+        {
+            Selection.Clear();
+            evt.StopPropagation();
+        }
+    }
+
+    /// <summary>
+    /// 에디터 공용 명령(Delete, SoftDelete, FrameSelected, SelectAll)을 이 창에서 처리한다.
+    /// 처리하지 않으면 Delete 키가 프로젝트 창의 선택 에셋 삭제 같은 전역 명령으로 넘어갈 수 있다.
+    /// </summary>
+    private void OnValidateCommand(ValidateCommandEvent evt)
+    {
+        if (EditModel == null || !IsHandledCommand(evt.commandName))
+        {
+            return;
+        }
+
+        evt.StopPropagation();
+        evt.imguiEvent?.Use();
+    }
+
+    private void OnExecuteCommand(ExecuteCommandEvent evt)
+    {
+        if (EditModel == null || !IsHandledCommand(evt.commandName))
+        {
+            return;
+        }
+
+        switch (evt.commandName)
+        {
+            case COMMAND_DELETE:
+            case COMMAND_SOFT_DELETE:
+                DeleteSelection();
+                break;
+            case COMMAND_FRAME_SELECTED:
+                FrameSelection();
+                break;
+            case COMMAND_SELECT_ALL:
+                SelectAll();
+                break;
+        }
+
+        evt.StopPropagation();
+        evt.imguiEvent?.Use();
+    }
+
+    private const string COMMAND_DELETE = "Delete";
+    private const string COMMAND_SOFT_DELETE = "SoftDelete";
+    private const string COMMAND_FRAME_SELECTED = "FrameSelected";
+    private const string COMMAND_SELECT_ALL = "SelectAll";
+
+    private static bool IsHandledCommand(string commandName)
+    {
+        return commandName == COMMAND_DELETE || commandName == COMMAND_SOFT_DELETE
+            || commandName == COMMAND_FRAME_SELECTED || commandName == COMMAND_SELECT_ALL;
+    }
+
+    #endregion
 
     public CommandNodeView FindNodeViewOrNull(int nodeId)
     {

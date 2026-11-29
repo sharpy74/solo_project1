@@ -98,6 +98,13 @@ public sealed class CommandNodeView : VisualElement
         return port >= 0 && port < outputPorts.Length ? outputPorts[port] : null;
     }
 
+    /// <summary>드래그 중 미리보기 위치(그래프 좌표). 데이터는 드래그가 끝날 때 편집 모델이 바꾼다.</summary>
+    public void SetPosition(Vector2 position)
+    {
+        style.left = position.x;
+        style.top = position.y;
+    }
+
     public void SetSelected(bool selected)
     {
         IsSelected = selected;
@@ -151,20 +158,38 @@ public sealed class CommandNodeView : VisualElement
             return USS_CATEGORY_COMMAND;
         }
 
-        switch (context.CommandContextType)
+        switch (GetCategory(context.CommandContextType))
+        {
+            case CommandNodeCategory.Flow: return USS_CATEGORY_FLOW;
+            case CommandNodeCategory.Data: return USS_CATEGORY_DATA;
+            default: return USS_CATEGORY_COMMAND;
+        }
+    }
+
+    /// <summary>노드 분류. 노드 색과 생성 메뉴의 그룹에 쓴다.</summary>
+    public static CommandNodeCategory GetCategory(CommandContextType type)
+    {
+        switch (type)
         {
             case CommandContextType.Branch:
             case CommandContextType.Parallel:
             case CommandContextType.Join:
             case CommandContextType.End:
-                return USS_CATEGORY_FLOW;
+                return CommandNodeCategory.Flow;
 
             case CommandContextType.SavePoint:
             case CommandContextType.SetVariable:
-                return USS_CATEGORY_DATA;
+                return CommandNodeCategory.Data;
 
             default:
-                return USS_CATEGORY_COMMAND;
+                return CommandNodeCategory.Command;
         }
     }
+}
+
+public enum CommandNodeCategory
+{
+    Command,
+    Flow,
+    Data,
 }

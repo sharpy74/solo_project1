@@ -7,8 +7,8 @@ using UnityEngine.UIElements;
 
 /// <summary>
 /// CommandGraph 편집 창. 에셋 더블클릭(<see cref="OnOpenAssetAttribute"/>) 또는 인스펙터의 "그래프 열기"로 연다.
-/// 툴바(저장 / 검증 / Export / 전체 보기 / export 상태) + 좌측 캔버스 + 우측 설정·검증 결과 패널.
-/// 3단계에서는 노드 표시가 읽기 전용이며 편집 조작은 4단계에서 추가한다.
+/// 툴바(저장 / 검증 / Export / 전체 보기 / export 상태) + 좌측 캔버스 + 우측 노드 인스펙터·설정·검증 결과 패널.
+/// 편집 조작은 캔버스 조작기와 우클릭 메뉴가 <see cref="CommandGraphEditModel"/> 을 통해 처리하고(Undo 기록), 선택 노드는 우측 노드 인스펙터에서 편집한다.
 /// 데이터 변경(바인딩 편집, Undo/Redo, 외부 수정)은 dirty count 로 감지해 뷰를 전체 재구성한다.
 /// </summary>
 public sealed class CommandGraphWindow : EditorWindow
@@ -31,15 +31,21 @@ public sealed class CommandGraphWindow : EditorWindow
     private CommandGraphCanvas canvas;
     private CommandGraphSettingsPanel settingsPanel;
     private CommandGraphIssueList issueList;
+    private CommandNodeInspector nodeInspector;
     private Label statusLabel;
     private Label emptyLabel;
     private VisualElement body;
 
     private CommandGraph boundGraph;
+    private CommandGraphEditModel editModel;
+    private readonly CommandGraphSelection selection = new CommandGraphSelection();
     private int cachedDirtyCount = -1;
 
     public CommandGraph Graph => graph;
     public CommandGraphCanvas Canvas => canvas;
+    public CommandGraphEditModel EditModel => editModel;
+    public CommandGraphSelection Selection => selection;
+    public CommandNodeInspector NodeInspector => nodeInspector;
     public string StatusText => statusLabel != null ? statusLabel.text : string.Empty;
 
     [OnOpenAsset]
@@ -97,14 +103,20 @@ public sealed class CommandGraphWindow : EditorWindow
     private void OnEnable()
     {
         Undo.undoRedoPerformed += OnUndoRedo;
+        selection.Changed += OnSelectionChanged;
     }
 
     private void OnDisable()
     {
         Undo.undoRedoPerformed -= OnUndoRedo;
+        selection.Changed -= OnSelectionChanged;
         if (settingsPanel != null)
         {
             settingsPanel.UnbindGraph();
+        }
+        if (nodeInspector != null)
+        {
+            nodeInspector.Release();
         }
     }
 
@@ -123,13 +135,16 @@ public sealed class CommandGraphWindow : EditorWindow
         body.AddToClassList("command-graph-window__body");
         root.Add(body);
 
-        canvas = new CommandGraphCanvas();
+        canvas = new CommandGraphCanvas { HostWindow = this };
         canvas.ViewChanged += OnViewChanged;
         body.Add(canvas);
 
         ScrollView side = new ScrollView(ScrollViewMode.Vertical);
         side.AddToClassList("command-graph-window__side");
         body.Add(side);
+
+        nodeInspector = new CommandNodeInspector();
+        side.Add(nodeInspector);
 
         settingsPanel = new CommandGraphSettingsPanel();
         side.Add(settingsPanel);
@@ -171,10 +186,22 @@ public sealed class CommandGraphWindow : EditorWindow
         body.style.display = hasGraph ? DisplayStyle.Flex : DisplayStyle.None;
         emptyLabel.style.display = hasGraph ? DisplayStyle.None : DisplayStyle.Flex;
 
+        if (!ReferenceEquals(boundGraph, graph))
+        {
+            selection.Clear();
+        }
+
+        if (editModel != null)
+        {
+            editModel.Changed -= OnModelChanged;
+            editModel = null;
+        }
+
         if (!hasGraph)
         {
             boundGraph = null;
             settingsPanel.UnbindGraph();
+            nodeInspector.Release();
             issueList.SetResult(null);
             SetStatus("그래프 없음", null);
             titleContent = new GUIContent("Command Graph");
@@ -185,12 +212,16 @@ public sealed class CommandGraphWindow : EditorWindow
         titleContent = new GUIContent(graph.name);
         settingsPanel.BindGraph(graph);
 
+        editModel = new CommandGraphEditModel(graph);
+        editModel.Changed += OnModelChanged;
+        canvas.SetEditContext(editModel, selection);
+
         if (hasViewState)
         {
             canvas.SetView(viewTranslate, viewScale);
         }
 
-        Refresh();
+        Refresh(false);
 
         if (!hasViewState)
         {
@@ -198,13 +229,25 @@ public sealed class CommandGraphWindow : EditorWindow
         }
     }
 
-    /// <summary>데이터로부터 캔버스와 검증·export 상태를 다시 만든다.</summary>
-    private void Refresh()
+    /// <summary>
+    /// 데이터로부터 캔버스와 검증·export 상태를 다시 만든다.
+    /// allowPrune 이 true 면 범위 밖 포트의 연결을 먼저 정리한다(9.5-3). Undo/Redo 로 인한 갱신에서는 정리하지 않는다.
+    /// Undo 직후 정리하면 다시 기록되어 Undo 로 되돌아갈 수 없게 되기 때문이다.
+    /// </summary>
+    private void Refresh(bool allowPrune)
     {
         Debug.Assert(graph != null);
 
+        // 정리하면 편집 모델의 Changed 로 Refresh 가 다시 불리므로 여기서는 끝낸다.
+        if (allowPrune && editModel.HasDanglingEdges() && editModel.PruneDanglingEdges())
+        {
+            return;
+        }
+
         cachedDirtyCount = UnityEditor.EditorUtility.GetDirtyCount(graph);
+        selection.RemoveMissing(graph);
         canvas.Rebuild(graph);
+        nodeInspector.SetTarget(graph, selection);
 
         bool hashed = CommandGraphExporter.TryComputeHash(graph, out string hash, out CommandGraphValidationResult result);
         canvas.ApplyIssues(result);
@@ -269,7 +312,7 @@ public sealed class CommandGraphWindow : EditorWindow
 
         if (UnityEditor.EditorUtility.GetDirtyCount(graph) != cachedDirtyCount)
         {
-            Refresh();
+            Refresh(true);
         }
     }
 
@@ -277,7 +320,20 @@ public sealed class CommandGraphWindow : EditorWindow
     {
         if (graph != null && canvas != null)
         {
-            Refresh();
+            Refresh(false);
+        }
+    }
+
+    private void OnModelChanged()
+    {
+        Refresh(true);
+    }
+
+    private void OnSelectionChanged()
+    {
+        if (graph != null && nodeInspector != null)
+        {
+            nodeInspector.SetTarget(graph, selection);
         }
     }
 
@@ -290,6 +346,10 @@ public sealed class CommandGraphWindow : EditorWindow
 
     private void OnIssueNodeClicked(int nodeId)
     {
+        if (graph != null && graph.FindNodeIndex(nodeId) >= 0)
+        {
+            selection.Set(nodeId);
+        }
         canvas.FrameNode(nodeId);
     }
 
@@ -301,7 +361,7 @@ public sealed class CommandGraphWindow : EditorWindow
         }
 
         AssetDatabase.SaveAssetIfDirty(graph);
-        Refresh();
+        Refresh(false);
     }
 
     private void OnValidateClicked()
@@ -311,7 +371,7 @@ public sealed class CommandGraphWindow : EditorWindow
             return;
         }
 
-        Refresh();
+        Refresh(false);
         CommandGraphValidationResult result = CommandGraphValidator.Validate(graph);
         string report = result.issues.Count == 0 ? "문제 없음" : result.ToReport();
         Debug.Log($"[CommandGraph] {graph.name} 검증 결과\n{report}", graph);
@@ -333,7 +393,7 @@ public sealed class CommandGraphWindow : EditorWindow
         {
             Debug.Log($"[CommandGraph] {graph.name} export: {status}", graph);
         }
-        Refresh();
+        Refresh(false);
     }
 
     private void OnFrameAllClicked()

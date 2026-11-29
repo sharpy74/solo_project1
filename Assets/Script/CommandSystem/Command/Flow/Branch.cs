@@ -8,7 +8,7 @@ public sealed class Branch : CommandContext
     public const int TRUE_PORT = 0;
     public const int FALSE_PORT = 1;
 
-    [SerializeReference] private CommandCondition condition;
+    [SerializeReference, ManagedReferenceType] private CommandCondition condition;
 
     public CommandCondition Condition => condition;
 

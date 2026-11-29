@@ -20,7 +20,7 @@ public sealed class CommandGraph : ScriptableObject
     [SerializeField] private CommandProgressPolicy progressPolicy;
     [SerializeField] private CommandResetFlag resetFlag;
     [SerializeField] private int entryNodeId = NO_NODE;
-    [SerializeReference] private BeginCommandCondition beginCondition;
+    [SerializeReference, ManagedReferenceType] private BeginCommandCondition beginCondition;
 
     [SerializeField] private List<CommandGraphNode> nodes = new List<CommandGraphNode>(16);
     [SerializeField] private List<CommandGraphEdge> edges = new List<CommandGraphEdge>(16);

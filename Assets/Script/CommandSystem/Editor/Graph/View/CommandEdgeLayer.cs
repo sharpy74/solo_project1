@@ -18,7 +18,18 @@ public sealed class CommandEdgeLayer : VisualElement
     private static readonly CustomStyleProperty<Color> EDGE_COLOR_PROPERTY = new CustomStyleProperty<Color>("--edge-color");
 
     private readonly CommandGraphCanvas canvas;
+    private static readonly CustomStyleProperty<Color> PREVIEW_COLOR_PROPERTY = new CustomStyleProperty<Color>("--edge-preview-color");
+
     private Color edgeColor = new Color(0.8f, 0.8f, 0.8f, 1.0f);
+    private Color previewColor = new Color(0.4f, 0.7f, 1.0f, 1.0f);
+
+    // 포트 드래그 중 임시 연결선(이 레이어 좌표). previewFromOutput 이 true 면 previewStart 가 출력 쪽이다.
+    private bool hasPreview;
+    private bool previewFromOutput;
+    private Vector2 previewStart;
+    private Vector2 previewEnd;
+
+    public bool HasPreview => hasPreview;
 
     /// <summary>마지막으로 그린 연결 수(양 끝 포트를 찾은 연결만). 검증·스모크용.</summary>
     public int DrawnEdgeCount { get; private set; }
@@ -39,6 +50,10 @@ public sealed class CommandEdgeLayer : VisualElement
         if (evt.customStyle.TryGetValue(EDGE_COLOR_PROPERTY, out Color color))
         {
             edgeColor = color;
+        }
+        if (evt.customStyle.TryGetValue(PREVIEW_COLOR_PROPERTY, out Color preview))
+        {
+            previewColor = preview;
         }
         MarkDirtyRepaint();
     }
@@ -92,10 +107,44 @@ public sealed class CommandEdgeLayer : VisualElement
         }
 
         painter.Stroke();
+
+        if (hasPreview)
+        {
+            Vector2 from = previewFromOutput ? previewStart : previewEnd;
+            Vector2 to = previewFromOutput ? previewEnd : previewStart;
+            float tangent = Mathf.Max(MIN_TANGENT * scale, Mathf.Abs(to.x - from.x) * 0.5f);
+
+            painter.strokeColor = previewColor;
+            painter.BeginPath();
+            painter.MoveTo(from);
+            painter.BezierCurveTo(from + new Vector2(tangent, 0.0f), to - new Vector2(tangent, 0.0f), to);
+            painter.Stroke();
+        }
+    }
+
+    /// <summary>포트 드래그 중 임시 연결선을 그린다. 좌표는 이 레이어(= 캔버스) 좌표.</summary>
+    public void SetPreview(Vector2 start, Vector2 end, bool fromOutput)
+    {
+        hasPreview = true;
+        previewStart = start;
+        previewEnd = end;
+        previewFromOutput = fromOutput;
+        MarkDirtyRepaint();
+    }
+
+    public void ClearPreview()
+    {
+        if (!hasPreview)
+        {
+            return;
+        }
+
+        hasPreview = false;
+        MarkDirtyRepaint();
     }
 
     /// <summary>포트 점의 중심을 이 레이어 좌표로 구한다. 레이아웃 전이면 false.</summary>
-    private bool TryGetConnectorCenter(CommandPortView port, out Vector2 center)
+    public bool TryGetConnectorCenter(CommandPortView port, out Vector2 center)
     {
         Rect rect = port.Connector.contentRect;
         if (float.IsNaN(rect.width))

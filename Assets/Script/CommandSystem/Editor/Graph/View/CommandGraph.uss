@@ -237,3 +237,47 @@
     margin: 1px 3px;
     color: rgb(150, 200, 150);
 }
+
+/* ---------- 4단계: 편집 ---------- */
+
+.command-edge-layer {
+    --edge-preview-color: rgb(110, 180, 255);
+}
+
+.command-rect-select {
+    position: absolute;
+    background-color: rgba(90, 160, 255, 0.12);
+    border-width: 1px;
+    border-color: rgba(90, 160, 255, 0.8);
+}
+
+.command-port__connector:hover {
+    border-color: rgb(255, 255, 255);
+    background-color: rgba(255, 255, 255, 0.4);
+}
+
+.command-node-inspector {
+    padding: 6px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgb(30, 30, 30);
+}
+
+.command-node-inspector__title {
+    -unity-font-style: bold;
+    margin: 4px 0 4px 3px;
+    color: rgb(220, 220, 220);
+}
+
+.command-node-inspector__message {
+    white-space: normal;
+    margin: 2px 3px;
+    color: rgb(170, 170, 170);
+}
+
+.managed-reference__children {
+    margin-left: 15px;
+}
+
+.variable-reference--broken .unity-button {
+    color: rgb(240, 120, 110);
+}

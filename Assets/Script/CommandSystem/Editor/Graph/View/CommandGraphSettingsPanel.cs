@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 /// <summary>
 /// 그래프 설정 패널: identifier, 진행 정책, resetFlag, 진입 노드, 시작 조건, 그래프 변수, export 설정.
 /// SerializedObject 바인딩으로 편집하므로 값 변경은 Undo 에 자동 기록된다.
-/// 시작 조건(SerializeReference)의 타입 선택은 4단계 타입 선택 드로어에서 지원한다(현재는 표시만).
+/// 시작 조건(SerializeReference)은 필드의 [ManagedReferenceType] 으로 <see cref="ManagedReferenceTypeDrawer"/> 가 타입 선택 UI 를 그린다.
 /// </summary>
 public sealed class CommandGraphSettingsPanel : VisualElement
 {
@@ -14,7 +14,6 @@ public sealed class CommandGraphSettingsPanel : VisualElement
     public const string USS_SECTION = USS_CLASS + "__section";
     public const string USS_SECTION_TITLE = USS_CLASS + "__section-title";
 
-    private readonly Label beginConditionLabel;
     private SerializedObject serializedObject;
 
     public CommandGraphSettingsPanel()
@@ -23,16 +22,14 @@ public sealed class CommandGraphSettingsPanel : VisualElement
 
         VisualElement basic = AddSection("그래프");
         basic.Add(CreateField("identifier", "식별자", "런타임에서 그래프를 찾는 키. 데이터 identifier 중복은 로드·빌드 전 검사에서 검출한다."));
-        basic.Add(CreateField("entryNodeId", "진입 노드 ID", "흐름이 시작되는 노드 ID. 0 은 없음."));
+        basic.Add(CreateField("entryNodeId", "진입 노드 ID", "흐름이 시작되는 노드 ID. 0 은 없음. 노드 우클릭 메뉴 '진입 노드로 지정' 으로도 바꿀 수 있다."));
 
         VisualElement progress = AddSection("진행");
         progress.Add(CreateField("progressPolicy", "진행 정책", "AlwaysFromStart: 항상 처음부터 / ResumeFromSavePoint: 마지막 SavePoint 부터 재개"));
         progress.Add(CreateField("resetFlag", "Reset Flag", "씬 종료 시 진행 처리 방식(현재 None 만 있음)."));
 
         VisualElement begin = AddSection("시작 조건");
-        beginConditionLabel = new Label();
-        begin.Add(beginConditionLabel);
-        begin.Add(CreateField("beginCondition", "조건 값", "타입 선택은 4단계에서 지원한다."));
+        begin.Add(CreateField("beginCondition", "조건", "None 이면 항상 시작할 수 있다. Once: 한 번 완료된 그래프는 다시 시작하지 않는다."));
 
         VisualElement variables = AddSection("그래프 변수");
         variables.Add(CreateField("variables", "변수 목록", "export 시 같은 타입끼리의 선언 순서가 런타임 인덱스가 된다."));
@@ -53,11 +50,6 @@ public sealed class CommandGraphSettingsPanel : VisualElement
         UnbindGraph();
         serializedObject = new SerializedObject(graph);
         this.Bind(serializedObject);
-
-        SerializedProperty beginCondition = serializedObject.FindProperty("beginCondition");
-        Debug.Assert(beginCondition != null);
-        UpdateBeginConditionLabel(beginCondition);
-        this.TrackPropertyValue(beginCondition, UpdateBeginConditionLabel);
     }
 
     public void UnbindGraph()
@@ -70,14 +62,6 @@ public sealed class CommandGraphSettingsPanel : VisualElement
         BindingExtensions.Unbind(this);
         serializedObject.Dispose();
         serializedObject = null;
-    }
-
-    private void UpdateBeginConditionLabel(SerializedProperty property)
-    {
-        object value = property.managedReferenceValue;
-        beginConditionLabel.text = value == null
-            ? "없음 (항상 시작 가능)"
-            : ObjectNames.NicifyVariableName(value.GetType().Name);
     }
 
     private VisualElement AddSection(string title)
