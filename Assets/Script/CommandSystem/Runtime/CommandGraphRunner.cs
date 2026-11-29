@@ -77,6 +77,13 @@ public sealed class CommandGraphRunner
     public bool IsProcessing => isProcessing;
     public int ActiveFlowCount => activeFlows.Count;
 
+    /// <summary>활성 흐름 하나가 머물러 있는 노드 인덱스(데이터 기준). 디버그 표시용 읽기 전용 조회.</summary>
+    public int GetActiveFlowNodeIndex(int flowIndex)
+    {
+        Debug.Assert(flowIndex >= 0 && flowIndex < activeFlows.Count, $"흐름 인덱스 범위 밖: {flowIndex}");
+        return activeFlows[flowIndex].CurrentIndex;
+    }
+
     /// <summary>
     /// 실행을 시작한다.
     /// </summary>

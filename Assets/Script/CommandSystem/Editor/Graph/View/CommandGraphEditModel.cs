@@ -57,6 +57,56 @@ public sealed class CommandGraphEditModel
         return id;
     }
 
+    /// <summary>
+    /// 복사 데이터의 노드를 붙여넣는다(Undo 1단계). 노드 ID 는 새로 발급하고, 복사 데이터 안의 연결만 새 ID 로 바꿔 복제한다.
+    /// 위치는 복사 데이터 전체를 offset 만큼 옮긴다. 진입 노드 지정은 복사하지 않는다.
+    /// 명령 객체는 호출하는 쪽이 이미 새 인스턴스로 만든 것을 그대로 쓴다(<see cref="CommandGraphClipboard.TryDeserialize"/>).
+    /// </summary>
+    /// <returns>새 노드 ID 목록(붙여넣은 순서). 타입을 찾을 수 없는 명령은 건너뛴다.</returns>
+    public List<int> PasteNodes(List<CommandGraphClipboardPayload.Entry> entries, List<CommandGraphEdge> copiedEdges, Vector2 offset)
+    {
+        Debug.Assert(entries != null && copiedEdges != null);
+
+        List<int> newIds = new List<int>(entries.Count);
+        Dictionary<int, int> idMap = new Dictionary<int, int>(entries.Count);
+
+        Begin(entries.Count == 1 ? "노드 붙여넣기" : $"노드 {entries.Count}개 붙여넣기");
+
+        int entryCount = entries.Count;
+        for (int i = 0; i < entryCount; i++)
+        {
+            CommandGraphClipboardPayload.Entry entry = entries[i];
+            if (entry.context == null || idMap.ContainsKey(entry.id))
+            {
+                continue;
+            }
+
+            int newId = Graph.AddNode(entry.context, entry.position + offset);
+            idMap.Add(entry.id, newId);
+            newIds.Add(newId);
+        }
+
+        int edgeCount = copiedEdges.Count;
+        for (int i = 0; i < edgeCount; i++)
+        {
+            CommandGraphEdge edge = copiedEdges[i];
+            if (!idMap.TryGetValue(edge.FromNodeId, out int from) || !idMap.TryGetValue(edge.ToNodeId, out int to))
+            {
+                continue;
+            }
+
+            // 복사 이후 포트 수가 달라진 경우를 대비해 범위 안의 포트만 잇는다.
+            CommandContext context = Graph.FindNodeOrNull(from).Context;
+            if (edge.FromPort >= 0 && edge.FromPort < context.OutputPortCount)
+            {
+                Graph.Connect(from, edge.FromPort, to);
+            }
+        }
+
+        End();
+        return newIds;
+    }
+
     public void RemoveNodes(IReadOnlyList<int> nodeIds)
     {
         Debug.Assert(nodeIds != null);

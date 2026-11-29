@@ -281,3 +281,71 @@
 .variable-reference--broken .unity-button {
     color: rgb(240, 120, 110);
 }
+
+/* ---------- 5단계: 스타일 정리 ---------- */
+
+.command-edge-layer {
+    --edge-selected-color: rgb(90, 170, 255);
+}
+
+.command-node:hover {
+    border-color: rgb(110, 110, 110);
+}
+
+/* 상태 테두리 우선순위: 실행 중 > 선택 > 오류 > 경고 > 진입 (뒤에 오는 규칙이 이긴다). */
+.command-node--entry {
+    border-color: rgb(120, 200, 120);
+    border-width: 2px;
+}
+
+.command-node--warning {
+    border-color: rgb(230, 190, 90);
+    border-width: 2px;
+}
+
+.command-node--error {
+    border-color: rgb(240, 90, 80);
+    border-width: 2px;
+}
+
+.command-node--selected {
+    border-color: rgb(90, 170, 255);
+    border-width: 2px;
+}
+
+.command-node--running {
+    border-color: rgb(120, 230, 140);
+    border-width: 3px;
+    background-color: rgb(44, 62, 48);
+}
+
+.command-node__badge {
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 9px;
+    -unity-font-style: bold;
+    color: rgb(20, 20, 20);
+}
+
+.command-node__badge--error {
+    background-color: rgb(240, 110, 100);
+}
+
+.command-node__badge--warning {
+    background-color: rgb(230, 190, 90);
+}
+
+.command-node__badge--running {
+    background-color: rgb(120, 230, 140);
+}
+
+.command-graph-window__debug {
+    -unity-text-align: middle-right;
+    padding-right: 12px;
+    color: rgb(120, 230, 140);
+}
+
+.command-graph-window__debug--outdated {
+    color: rgb(230, 190, 90);
+}

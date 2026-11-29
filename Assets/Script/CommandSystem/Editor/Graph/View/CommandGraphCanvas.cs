@@ -136,6 +136,28 @@ public sealed class CommandGraphCanvas : VisualElement
             CommandNodeView view = nodeViewList[i];
             view.SetSelected(Selection != null && Selection.Contains(view.NodeId));
         }
+
+        // 선택 노드에 붙은 연결을 강조색으로 다시 그린다.
+        edgeLayer.MarkDirtyRepaint();
+    }
+
+    /// <summary>
+    /// Play Mode 디버그: 노드 ID 별 머문 흐름 수를 표시한다. counts 에 없는 노드는 표시를 지운다.
+    /// counts 가 null 이면 모든 표시를 지운다(Play Mode 아님, 데이터 불일치 등).
+    /// </summary>
+    public void ApplyRunningCounts(Dictionary<int, int> counts)
+    {
+        int viewCount = nodeViewList.Count;
+        for (int i = 0; i < viewCount; i++)
+        {
+            CommandNodeView view = nodeViewList[i];
+            int count = 0;
+            if (counts != null)
+            {
+                counts.TryGetValue(view.NodeId, out count);
+            }
+            view.SetRunningFlowCount(count);
+        }
     }
 
     /// <summary>노드 뷰의 캔버스 좌표 사각형.</summary>
@@ -210,6 +232,77 @@ public sealed class CommandGraphCanvas : VisualElement
         List<int> ids = new List<int>(Selection.Ids);
         Selection.Clear();
         EditModel.RemoveNodes(ids);
+    }
+
+    /// <summary>복제(Ctrl+D)와 붙여넣기 위치를 정할 수 없을 때의 간격(그래프 좌표).</summary>
+    private static readonly Vector2 DUPLICATE_OFFSET = new Vector2(30.0f, 30.0f);
+
+    private readonly List<CommandGraphClipboardPayload.Entry> pasteEntries = new List<CommandGraphClipboardPayload.Entry>(8);
+    private readonly List<CommandGraphEdge> pasteEdges = new List<CommandGraphEdge>(8);
+
+    public bool CopySelection()
+    {
+        return EditModel != null && Selection.Count > 0 && CommandGraphClipboard.Copy(EditModel.Graph, Selection.Ids);
+    }
+
+    public void CutSelection()
+    {
+        if (CopySelection())
+        {
+            DeleteSelection();
+        }
+    }
+
+    /// <summary>시스템 클립보드의 노드를 패널 좌표 위치(복사 범위의 왼쪽 위 기준)에 붙여넣고 선택한다.</summary>
+    public void PasteAt(Vector2 panelPosition)
+    {
+        if (EditModel == null || !CommandGraphClipboard.TryDeserialize(EditorGUIUtility.systemCopyBuffer, pasteEntries, pasteEdges))
+        {
+            return;
+        }
+
+        Vector2 target = CanvasToGraph(this.WorldToLocal(panelPosition));
+        Paste(target - GetEntriesMin(pasteEntries));
+    }
+
+    /// <summary>선택 노드를 클립보드를 거치지 않고 옆에 복제한다.</summary>
+    public void DuplicateSelection()
+    {
+        if (EditModel == null || Selection.Count == 0)
+        {
+            return;
+        }
+
+        string text = CommandGraphClipboard.Serialize(EditModel.Graph, Selection.Ids);
+        if (CommandGraphClipboard.TryDeserialize(text, pasteEntries, pasteEdges))
+        {
+            Paste(DUPLICATE_OFFSET);
+        }
+    }
+
+    private void Paste(Vector2 offset)
+    {
+        List<int> ids = EditModel.PasteNodes(pasteEntries, pasteEdges, offset);
+        pasteEntries.Clear();
+        pasteEdges.Clear();
+        Selection.SetRange(ids);
+    }
+
+    private static Vector2 GetEntriesMin(List<CommandGraphClipboardPayload.Entry> entries)
+    {
+        Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
+        int loopCount = entries.Count;
+        for (int i = 0; i < loopCount; i++)
+        {
+            min = Vector2.Min(min, entries[i].position);
+        }
+        return loopCount > 0 ? min : Vector2.zero;
+    }
+
+    /// <summary>붙여넣기 기준 위치: 포인터가 캔버스 안이면 포인터, 아니면 캔버스 가운데(패널 좌표).</summary>
+    private Vector2 GetPastePanelPosition()
+    {
+        return worldBound.Contains(lastPointerPanel) ? lastPointerPanel : worldBound.center;
     }
 
     public void SelectAll()
@@ -310,6 +403,10 @@ public sealed class CommandGraphCanvas : VisualElement
             evt.menu.AppendAction("들어오는 연결 모두 해제", _ => EditModel.DisconnectInput(nodeId),
                 HasEdgeTo(nodeId) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
             evt.menu.AppendSeparator();
+            evt.menu.AppendAction("복사", _ => CopySelection());
+            evt.menu.AppendAction("잘라내기", _ => CutSelection());
+            evt.menu.AppendAction("복제", _ => DuplicateSelection());
+            evt.menu.AppendSeparator();
             evt.menu.AppendAction(Selection.Count > 1 ? $"선택한 노드 {Selection.Count}개 삭제" : "삭제", _ => DeleteSelection());
             evt.menu.AppendAction("선택한 노드 보기", _ => FrameSelection());
             evt.StopPropagation();
@@ -317,6 +414,8 @@ public sealed class CommandGraphCanvas : VisualElement
         }
 
         evt.menu.AppendAction("노드 추가", _ => OpenCreateMenuAt(panelPosition));
+        evt.menu.AppendAction("붙여넣기", _ => PasteAt(panelPosition),
+            CommandGraphClipboard.CanPaste() ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
         evt.menu.AppendAction("전체 보기", _ => FrameAll());
         evt.menu.AppendAction("모두 선택", _ => SelectAll());
         evt.StopPropagation();
@@ -374,12 +473,34 @@ public sealed class CommandGraphCanvas : VisualElement
     }
 
     /// <summary>
-    /// 에디터 공용 명령(Delete, SoftDelete, FrameSelected, SelectAll)을 이 창에서 처리한다.
+    /// 에디터 공용 명령(Delete, SoftDelete, FrameSelected, SelectAll, Copy, Cut, Paste, Duplicate)을 이 창에서 처리한다.
     /// 처리하지 않으면 Delete 키가 프로젝트 창의 선택 에셋 삭제 같은 전역 명령으로 넘어갈 수 있다.
+    /// 복사 계열은 선택이 있을 때만, 붙여넣기는 클립보드에 그래프 노드가 있을 때만 받는다.
     /// </summary>
     private void OnValidateCommand(ValidateCommandEvent evt)
     {
         if (EditModel == null || !IsHandledCommand(evt.commandName))
+        {
+            return;
+        }
+
+        bool canExecute;
+        switch (evt.commandName)
+        {
+            case COMMAND_COPY:
+            case COMMAND_CUT:
+            case COMMAND_DUPLICATE:
+                canExecute = Selection.Count > 0;
+                break;
+            case COMMAND_PASTE:
+                canExecute = CommandGraphClipboard.CanPaste();
+                break;
+            default:
+                canExecute = true;
+                break;
+        }
+
+        if (!canExecute)
         {
             return;
         }
@@ -407,6 +528,18 @@ public sealed class CommandGraphCanvas : VisualElement
             case COMMAND_SELECT_ALL:
                 SelectAll();
                 break;
+            case COMMAND_COPY:
+                CopySelection();
+                break;
+            case COMMAND_CUT:
+                CutSelection();
+                break;
+            case COMMAND_PASTE:
+                PasteAt(GetPastePanelPosition());
+                break;
+            case COMMAND_DUPLICATE:
+                DuplicateSelection();
+                break;
         }
 
         evt.StopPropagation();
@@ -417,11 +550,17 @@ public sealed class CommandGraphCanvas : VisualElement
     private const string COMMAND_SOFT_DELETE = "SoftDelete";
     private const string COMMAND_FRAME_SELECTED = "FrameSelected";
     private const string COMMAND_SELECT_ALL = "SelectAll";
+    private const string COMMAND_COPY = "Copy";
+    private const string COMMAND_CUT = "Cut";
+    private const string COMMAND_PASTE = "Paste";
+    private const string COMMAND_DUPLICATE = "Duplicate";
 
     private static bool IsHandledCommand(string commandName)
     {
         return commandName == COMMAND_DELETE || commandName == COMMAND_SOFT_DELETE
-            || commandName == COMMAND_FRAME_SELECTED || commandName == COMMAND_SELECT_ALL;
+            || commandName == COMMAND_FRAME_SELECTED || commandName == COMMAND_SELECT_ALL
+            || commandName == COMMAND_COPY || commandName == COMMAND_CUT
+            || commandName == COMMAND_PASTE || commandName == COMMAND_DUPLICATE;
     }
 
     #endregion

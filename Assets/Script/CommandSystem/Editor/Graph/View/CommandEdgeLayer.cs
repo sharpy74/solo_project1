@@ -17,11 +17,17 @@ public sealed class CommandEdgeLayer : VisualElement
 
     private static readonly CustomStyleProperty<Color> EDGE_COLOR_PROPERTY = new CustomStyleProperty<Color>("--edge-color");
 
-    private readonly CommandGraphCanvas canvas;
     private static readonly CustomStyleProperty<Color> PREVIEW_COLOR_PROPERTY = new CustomStyleProperty<Color>("--edge-preview-color");
+    private static readonly CustomStyleProperty<Color> SELECTED_COLOR_PROPERTY = new CustomStyleProperty<Color>("--edge-selected-color");
+
+    /// <summary>선택 노드에 붙은 연결의 두께 배율.</summary>
+    private const float SELECTED_WIDTH_RATIO = 1.4f;
+
+    private readonly CommandGraphCanvas canvas;
 
     private Color edgeColor = new Color(0.8f, 0.8f, 0.8f, 1.0f);
     private Color previewColor = new Color(0.4f, 0.7f, 1.0f, 1.0f);
+    private Color selectedColor = new Color(0.35f, 0.67f, 1.0f, 1.0f);
 
     // 포트 드래그 중 임시 연결선(이 레이어 좌표). previewFromOutput 이 true 면 previewStart 가 출력 쪽이다.
     private bool hasPreview;
@@ -33,6 +39,9 @@ public sealed class CommandEdgeLayer : VisualElement
 
     /// <summary>마지막으로 그린 연결 수(양 끝 포트를 찾은 연결만). 검증·스모크용.</summary>
     public int DrawnEdgeCount { get; private set; }
+
+    /// <summary>마지막으로 강조색으로 그린(선택 노드에 붙은) 연결 수. 검증·스모크용.</summary>
+    public int SelectedEdgeCount { get; private set; }
 
     public CommandEdgeLayer(CommandGraphCanvas canvas)
     {
@@ -55,12 +64,17 @@ public sealed class CommandEdgeLayer : VisualElement
         {
             previewColor = preview;
         }
+        if (evt.customStyle.TryGetValue(SELECTED_COLOR_PROPERTY, out Color selected))
+        {
+            selectedColor = selected;
+        }
         MarkDirtyRepaint();
     }
 
     private void OnGenerateVisualContent(MeshGenerationContext context)
     {
         DrawnEdgeCount = 0;
+        SelectedEdgeCount = 0;
 
         CommandGraph graph = canvas.Graph;
         if (graph == null)
@@ -69,21 +83,61 @@ public sealed class CommandEdgeLayer : VisualElement
         }
 
         float scale = canvas.Scale;
+        float lineWidth = Mathf.Max(1.0f, LINE_WIDTH * scale);
         Painter2D painter = context.painter2D;
-        painter.strokeColor = edgeColor;
-        painter.lineWidth = Mathf.Max(1.0f, LINE_WIDTH * scale);
         painter.lineCap = LineCap.Round;
+
+        // 1차: 일반 연결, 2차: 선택 노드에 붙은 연결(위에 강조색으로 덧그림).
+        painter.strokeColor = edgeColor;
+        painter.lineWidth = lineWidth;
         painter.BeginPath();
+        AppendEdges(painter, graph, scale, false);
+        painter.Stroke();
+
+        painter.strokeColor = selectedColor;
+        painter.lineWidth = lineWidth * SELECTED_WIDTH_RATIO;
+        painter.BeginPath();
+        SelectedEdgeCount = AppendEdges(painter, graph, scale, true);
+        painter.Stroke();
+        DrawnEdgeCount += SelectedEdgeCount;
+
+        painter.lineWidth = lineWidth;
+        if (hasPreview)
+        {
+            Vector2 from = previewFromOutput ? previewStart : previewEnd;
+            Vector2 to = previewFromOutput ? previewEnd : previewStart;
+            float tangent = Mathf.Max(MIN_TANGENT * scale, Mathf.Abs(to.x - from.x) * 0.5f);
+
+            painter.strokeColor = previewColor;
+            painter.BeginPath();
+            painter.MoveTo(from);
+            painter.BezierCurveTo(from + new Vector2(tangent, 0.0f), to - new Vector2(tangent, 0.0f), to);
+            painter.Stroke();
+        }
+    }
+
+    /// <summary>
+    /// 연결을 경로에 추가한다. selectedPass 가 true 면 선택 노드에 붙은 연결만, false 면 나머지만 추가한다. 추가한 수를 반환한다.
+    /// 깨진 연결(삭제된 노드, 범위 밖 포트)은 검증기가 보고하므로 그리지 않는다.
+    /// </summary>
+    private int AppendEdges(Painter2D painter, CommandGraph graph, float scale, bool selectedPass)
+    {
+        CommandGraphSelection selection = canvas.Selection;
+        int appended = 0;
 
         IReadOnlyList<CommandGraphEdge> edges = graph.Edges;
         int edgeCount = edges.Count;
         for (int i = 0; i < edgeCount; i++)
         {
             CommandGraphEdge edge = edges[i];
+            bool isSelected = selection != null && (selection.Contains(edge.FromNodeId) || selection.Contains(edge.ToNodeId));
+            if (isSelected != selectedPass)
+            {
+                continue;
+            }
+
             CommandNodeView fromNode = canvas.FindNodeViewOrNull(edge.FromNodeId);
             CommandNodeView toNode = canvas.FindNodeViewOrNull(edge.ToNodeId);
-
-            // 깨진 연결(삭제된 노드, 범위 밖 포트)은 검증기가 보고하므로 여기서는 그리지 않는다.
             if (fromNode == null || toNode == null)
             {
                 continue;
@@ -103,23 +157,14 @@ public sealed class CommandEdgeLayer : VisualElement
             float tangent = Mathf.Max(MIN_TANGENT * scale, Mathf.Abs(to.x - from.x) * 0.5f);
             painter.MoveTo(from);
             painter.BezierCurveTo(from + new Vector2(tangent, 0.0f), to - new Vector2(tangent, 0.0f), to);
-            DrawnEdgeCount++;
+            appended++;
         }
 
-        painter.Stroke();
-
-        if (hasPreview)
+        if (!selectedPass)
         {
-            Vector2 from = previewFromOutput ? previewStart : previewEnd;
-            Vector2 to = previewFromOutput ? previewEnd : previewStart;
-            float tangent = Mathf.Max(MIN_TANGENT * scale, Mathf.Abs(to.x - from.x) * 0.5f);
-
-            painter.strokeColor = previewColor;
-            painter.BeginPath();
-            painter.MoveTo(from);
-            painter.BezierCurveTo(from + new Vector2(tangent, 0.0f), to - new Vector2(tangent, 0.0f), to);
-            painter.Stroke();
+            DrawnEdgeCount = appended;
         }
+        return appended;
     }
 
     /// <summary>포트 드래그 중 임시 연결선을 그린다. 좌표는 이 레이어(= 캔버스) 좌표.</summary>

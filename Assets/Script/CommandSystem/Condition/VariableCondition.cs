@@ -18,9 +18,9 @@ public sealed class VariableCondition : CommandCondition
     [SerializeField] private CommandVariableReference variable;
     [SerializeField] private CommandCompareOperator compareOperator;
 
-    [SerializeField] private bool boolValue;
-    [SerializeField] private int intValue;
-    [SerializeField] private float floatValue;
+    [SerializeField, VariableTypeField(nameof(variable), CommandVariableType.Bool)] private bool boolValue;
+    [SerializeField, VariableTypeField(nameof(variable), CommandVariableType.Int)] private int intValue;
+    [SerializeField, VariableTypeField(nameof(variable), CommandVariableType.Float)] private float floatValue;
 
     public override bool Evaluate(CommandConditionContext context)
     {

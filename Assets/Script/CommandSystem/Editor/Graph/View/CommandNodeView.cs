@@ -24,11 +24,19 @@ public sealed class CommandNodeView : VisualElement
     public const string USS_CATEGORY_COMMAND = USS_CLASS + "--command";
     public const string USS_CATEGORY_FLOW = USS_CLASS + "--flow";
     public const string USS_CATEGORY_DATA = USS_CLASS + "--data";
+    public const string USS_RUNNING = USS_CLASS + "--running";
+    public const string USS_BADGE = USS_CLASS + "__badge";
+    public const string USS_BADGE_ERROR = USS_BADGE + "--error";
+    public const string USS_BADGE_WARNING = USS_BADGE + "--warning";
+    public const string USS_BADGE_RUNNING = USS_BADGE + "--running";
 
     private readonly CommandPortView[] outputPorts;
     private readonly StringBuilder issueText = new StringBuilder(64);
+    private readonly Label issueBadge;
+    private readonly Label runningBadge;
     private int errorCount;
     private int warningCount;
+    private int runningFlowCount;
 
     public int NodeId { get; }
     public CommandPortView InputPort { get; }
@@ -37,6 +45,10 @@ public sealed class CommandNodeView : VisualElement
     public bool HasError => errorCount > 0;
     public bool HasWarning => warningCount > 0;
     public bool IsSelected { get; private set; }
+
+    /// <summary>Play Mode 에서 이 노드에 머물러 있는 흐름 수(디버그 표시).</summary>
+    public int RunningFlowCount => runningFlowCount;
+    public string IssueBadgeText => issueBadge.text;
 
     public CommandNodeView(CommandGraphNode node, bool isEntry)
     {
@@ -61,6 +73,17 @@ public sealed class CommandNodeView : VisualElement
         Label title = new Label(GetTitle(context, isEntry));
         title.AddToClassList(USS_TITLE);
         header.Add(title);
+
+        runningBadge = new Label { pickingMode = PickingMode.Ignore };
+        runningBadge.AddToClassList(USS_BADGE);
+        runningBadge.AddToClassList(USS_BADGE_RUNNING);
+        runningBadge.style.display = DisplayStyle.None;
+        header.Add(runningBadge);
+
+        issueBadge = new Label { pickingMode = PickingMode.Ignore };
+        issueBadge.AddToClassList(USS_BADGE);
+        issueBadge.style.display = DisplayStyle.None;
+        header.Add(issueBadge);
 
         Label idLabel = new Label("#" + node.Id.ToString());
         idLabel.AddToClassList(USS_ID);
@@ -143,6 +166,27 @@ public sealed class CommandNodeView : VisualElement
         EnableInClassList(USS_ERROR, errorCount > 0);
         EnableInClassList(USS_WARNING, errorCount == 0 && warningCount > 0);
         tooltip = issueText.ToString();
+
+        // 헤더 배지: 오류가 있으면 오류 수(경고 수는 툴팁), 경고만 있으면 경고 수.
+        bool hasIssue = errorCount > 0 || warningCount > 0;
+        issueBadge.style.display = hasIssue ? DisplayStyle.Flex : DisplayStyle.None;
+        issueBadge.EnableInClassList(USS_BADGE_ERROR, errorCount > 0);
+        issueBadge.EnableInClassList(USS_BADGE_WARNING, errorCount == 0 && warningCount > 0);
+        issueBadge.text = errorCount > 0 ? "오류 " + errorCount.ToString() : hasIssue ? "경고 " + warningCount.ToString() : string.Empty;
+    }
+
+    /// <summary>Play Mode 디버그: 이 노드에 머문 흐름 수를 표시한다. 0 이면 표시를 지운다.</summary>
+    public void SetRunningFlowCount(int count)
+    {
+        if (runningFlowCount == count)
+        {
+            return;
+        }
+
+        runningFlowCount = count;
+        EnableInClassList(USS_RUNNING, count > 0);
+        runningBadge.style.display = count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+        runningBadge.text = count > 1 ? "실행 중 ×" + count.ToString() : "실행 중";
     }
 
     private static string GetTitle(CommandContext context, bool isEntry)

@@ -62,6 +62,9 @@ public static partial class CommandSystem
 
     public static int ActiveRunnerCount => ACTIVE_RUNNERS.Count;
 
+    /// <summary>실행 중인 runner(읽기 전용). 에디터 디버그 표시(그래프 창의 실행 중 노드 하이라이트)가 조회한다.</summary>
+    public static IReadOnlyList<CommandGraphRunner> ActiveRunners => ACTIVE_RUNNERS;
+
     public static ICommandProgressStore ProgressStore => progressStore;
 
     #region 씬 연결

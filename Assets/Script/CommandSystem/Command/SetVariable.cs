@@ -16,9 +16,9 @@ public sealed class SetVariable : CommandContext
     [SerializeField] private CommandVariableReference variable;
     [SerializeField] private CommandVariableOperation operation;
 
-    [SerializeField] private bool boolValue;
-    [SerializeField] private int intValue;
-    [SerializeField] private float floatValue;
+    [SerializeField, VariableTypeField(nameof(variable), CommandVariableType.Bool)] private bool boolValue;
+    [SerializeField, VariableTypeField(nameof(variable), CommandVariableType.Int)] private int intValue;
+    [SerializeField, VariableTypeField(nameof(variable), CommandVariableType.Float)] private float floatValue;
 
     public override CommandContextType CommandContextType => CommandContextType.SetVariable;
     public override int OutputPortCount => 1;

@@ -16,6 +16,7 @@ public sealed class CommandGraphWindow : EditorWindow
     public const string USS_FILE_NAME = "CommandGraph.uss";
 
     private const long POLL_INTERVAL_MS = 250;
+    private const long DEBUG_POLL_INTERVAL_MS = 100;
     private const float SIDE_PANEL_WIDTH = 320.0f;
     private static readonly Vector2 MIN_WINDOW_SIZE = new Vector2(640.0f, 360.0f);
     private static readonly Vector2 DEFAULT_WINDOW_SIZE = new Vector2(1280.0f, 720.0f);
@@ -33,13 +34,19 @@ public sealed class CommandGraphWindow : EditorWindow
     private CommandGraphIssueList issueList;
     private CommandNodeInspector nodeInspector;
     private Label statusLabel;
+    private Label debugLabel;
     private Label emptyLabel;
     private VisualElement body;
 
     private CommandGraph boundGraph;
     private CommandGraphEditModel editModel;
     private readonly CommandGraphSelection selection = new CommandGraphSelection();
+    private readonly CommandGraphDebugHighlighter debugHighlighter = new CommandGraphDebugHighlighter();
     private int cachedDirtyCount = -1;
+    private string boundGraphGuid;
+
+    /// <summary>마지막 Refresh 에서 계산한 그래프 해시. 검증 오류면 null. 디버그 표시가 데이터와 비교한다.</summary>
+    private string currentHash;
 
     public CommandGraph Graph => graph;
     public CommandGraphCanvas Canvas => canvas;
@@ -47,6 +54,8 @@ public sealed class CommandGraphWindow : EditorWindow
     public CommandGraphSelection Selection => selection;
     public CommandNodeInspector NodeInspector => nodeInspector;
     public string StatusText => statusLabel != null ? statusLabel.text : string.Empty;
+    public CommandGraphDebugHighlighter DebugHighlighter => debugHighlighter;
+    public string DebugText => debugLabel != null ? debugLabel.text : string.Empty;
 
     [OnOpenAsset]
     private static bool OnOpenAsset(EntityId entityId, int line)
@@ -158,6 +167,7 @@ public sealed class CommandGraphWindow : EditorWindow
         root.Add(emptyLabel);
 
         root.schedule.Execute(Poll).Every(POLL_INTERVAL_MS);
+        root.schedule.Execute(PollDebug).Every(DEBUG_POLL_INTERVAL_MS);
 
         BindGraph();
     }
@@ -172,6 +182,11 @@ public sealed class CommandGraphWindow : EditorWindow
         toolbar.Add(new ToolbarButton(OnFrameAllClicked) { text = "전체 보기", tooltip = "모든 노드가 보이도록 맞춘다." });
 
         toolbar.Add(new ToolbarSpacer { flex = true });
+
+        debugLabel = new Label();
+        debugLabel.AddToClassList("command-graph-window__debug");
+        debugLabel.style.display = DisplayStyle.None;
+        toolbar.Add(debugLabel);
 
         statusLabel = new Label();
         statusLabel.AddToClassList("command-graph-window__status");
@@ -200,6 +215,8 @@ public sealed class CommandGraphWindow : EditorWindow
         if (!hasGraph)
         {
             boundGraph = null;
+            boundGraphGuid = null;
+            currentHash = null;
             settingsPanel.UnbindGraph();
             nodeInspector.Release();
             issueList.SetResult(null);
@@ -209,6 +226,7 @@ public sealed class CommandGraphWindow : EditorWindow
         }
 
         boundGraph = graph;
+        boundGraphGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(graph));
         titleContent = new GUIContent(graph.name);
         settingsPanel.BindGraph(graph);
 
@@ -252,7 +270,9 @@ public sealed class CommandGraphWindow : EditorWindow
         bool hashed = CommandGraphExporter.TryComputeHash(graph, out string hash, out CommandGraphValidationResult result);
         canvas.ApplyIssues(result);
         issueList.SetResult(result);
+        currentHash = hashed ? hash : null;
         UpdateStatus(hashed, hash, result);
+        PollDebug();
     }
 
     private void UpdateStatus(bool hashed, string hash, CommandGraphValidationResult result)
@@ -327,6 +347,42 @@ public sealed class CommandGraphWindow : EditorWindow
     private void OnModelChanged()
     {
         Refresh(true);
+    }
+
+    /// <summary>
+    /// Play Mode 디버그 표시를 갱신한다(100ms 주기 + Refresh 직후). Play Mode 가 아니면 표시를 지우고 라벨을 숨긴다.
+    /// </summary>
+    private void PollDebug()
+    {
+        if (canvas == null || debugLabel == null)
+        {
+            return;
+        }
+
+        if (graph == null || !ReferenceEquals(graph, boundGraph))
+        {
+            canvas.ApplyRunningCounts(null);
+            debugLabel.style.display = DisplayStyle.None;
+            return;
+        }
+
+        CommandGraphDebugState state = debugHighlighter.Update(graph, boundGraphGuid, currentHash);
+        canvas.ApplyRunningCounts(debugHighlighter.Counts);
+
+        debugLabel.style.display = state == CommandGraphDebugState.NotPlaying ? DisplayStyle.None : DisplayStyle.Flex;
+        debugLabel.EnableInClassList("command-graph-window__debug--outdated", state == CommandGraphDebugState.Outdated);
+        switch (state)
+        {
+            case CommandGraphDebugState.Idle:
+                debugLabel.text = "디버그: 실행 중 아님";
+                break;
+            case CommandGraphDebugState.Running:
+                debugLabel.text = $"디버그: 실행 중 {debugHighlighter.RunnerCount}개 · 흐름 {debugHighlighter.FlowCount}개";
+                break;
+            case CommandGraphDebugState.Outdated:
+                debugLabel.text = $"디버그: 실행 중 {debugHighlighter.RunnerCount}개 — 데이터가 그래프와 달라 위치 표시 불가(export 필요)";
+                break;
+        }
     }
 
     private void OnSelectionChanged()

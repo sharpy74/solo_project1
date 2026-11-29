@@ -1,6 +1,6 @@
 # CommandSystem 그래프 노드 에디터 설계 (UI Toolkit 직접 구현 + 분기·병렬 런타임)
 
-> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **4단계(편집 기능) 구현 완료, 5단계 대기** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
+> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **5단계(복사/붙여넣기·스타일·디버그) 구현 완료, 6단계 대기(사용자 확인 후)** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
 1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
@@ -20,7 +20,7 @@
 | 2. 편집용 데이터와 Export | 완료 (2026-11-29) | 스모크 Edit 22/22, Play 2/2(`AgentScripts/CommandGraphExportSmoke.cs`), 1단계 스모크 회귀 통과. 결정 9.3 |
 | 3. 에디터 골격 | 완료 (2026-11-29) | 스모크 Run 17/17, RunIssues 5/5(`AgentScripts/CommandGraphWindowSmoke.cs`), 2단계 Edit 스모크 22/22 회귀 통과. 결정 9.4 |
 | 4. 편집 기능 | 완료 (2026-11-29) | 스모크 57/57(`AgentScripts/CommandGraphEditSmoke.cs`), 3단계 스모크 Run·RunIssues, 2단계 Edit 22/22 회귀 통과. 결정 9.5 |
-| 5. 복사/붙여넣기·스타일·디버그 | 대기 | |
+| 5. 복사/붙여넣기·스타일·디버그 | 완료 (2026-11-29) | 스모크 Edit 29/29 · Play 9/9(`AgentScripts/CommandGraphPolishSmoke.cs`), 4·3·2·1단계 스모크 회귀 통과. 결정 9.6 |
 | 6. 기존 클래스·에셋 제거 | 대기 | 사용자 확인 후 |
 
 ## 1. 배경 (Context)
@@ -49,6 +49,7 @@
 | 2단계 신규 파일 (`Editor/Graph/`) | `Data/`(`CommandGraph`, `CommandGraphNode`, `CommandGraphEdge`, `CommandGraphVariable`), `CommandGraphAnalysis`(구조 분석·짝 추론, 검증기·Exporter 공용), `CommandGraphValidator`(+ `CommandGraphIssue`, `CommandGraphValidationResult`), `CommandGraphExporter`, `CommandGraphSaveHook`, `CommandGraphBuildCheck`, `CommandGraphEditor`(임시 인스펙터). 런타임 수정: `Branch.Condition` getter |
 | 3단계 신규 파일 (`Editor/Graph/View/`) | `CommandGraphWindow`, `CommandGraphCanvas`, `GridBackground`, `CommandEdgeLayer`, `CommandNodeView`, `CommandPortView`, `PanZoomManipulator`, `CommandGraphSettingsPanel`(+ `CommandGraphVariableDrawer`), `CommandGraphIssueList`, `CommandGraph.uss`. 수정: `CommandGraphEditor`(요약·상태·그래프 열기), `CommandGraph.excludeFromBuildCheck` + `CommandGraphBuildCheck` / `ExportAll` 제외 처리. 샘플: `Assets/ScriptableObects/CommandSystem/Samples/SampleCommandGraph.asset` |
 | 4단계 신규 파일 (`Editor/Graph/View/`) | `CommandGraphEditModel`, `CommandGraphSelection`, `NodeDragManipulator`, `RectSelectManipulator`, `EdgeConnectManipulator`, `CommandNodeCreateDropdown`, `CommandNodeInspector`, `ManagedReferenceTypeDrawer`, `GraphVariableReferenceDrawer`. 런타임 신규: `ManagedReferenceTypeAttribute.cs`(표식 속성), `Branch.condition` · `CommandGraph.beginCondition` 에 부착. 수정: Window / Canvas / NodeView / EdgeLayer / SettingsPanel / uss |
+| 5단계 신규 파일 (`Editor/Graph/View/`) | `CommandGraphClipboard` + `CommandGraphClipboardPayload`(JSON 직렬화용 ScriptableObject, 별도 파일로 분리), `CommandGraphDebugHighlighter`, `VariableTypeFieldDrawer`. 런타임 신규: `VariableTypeFieldAttribute.cs`(`SetVariable` · `VariableCondition` 값 필드에 부착). 런타임 수정(읽기 전용 조회): `CommandSystem.ActiveRunners`, `CommandGraphRunner.GetActiveFlowNodeIndex`. 수정: EditModel(`PasteNodes`) / Canvas / NodeView / EdgeLayer / Window / uss |
 | 1단계 신규 파일 | `Graph/CommandGraphData.cs`, `Runtime/`(`CommandGraphRunner`, `CommandExecution`, `CommandContextState`, `CommandGraphVariables`), `Condition/`(`CommandCondition`, `ConstantCondition`, `VariableCondition`), `Command/Flow/`(`Branch`, `Parallel`, `Join`, `End`), `Command/`(`SetVariable`, `WaitEnterScene`, `SavePoint`), `Progress/`(`ICommandProgressStore`, `CommandProgressRecord`, `JsonFileCommandProgressStore`) |
 | 범위 밖 변경(자동) | Addressables 설정 에셋: export 시 라벨 `CommandData` 지정(4.3) |
 
@@ -309,7 +310,7 @@
 | `CommandGraphCanvas` | 루트. 그리드/엣지/노드 레이어를 담는 content 컨테이너를 `style.translate` / `style.scale` 로 줌·팬 (`VisualElement.transform` 은 6000.3 에서 Obsolete — 사용 금지) |
 | `GridBackground` | `generateVisualContent` + `Painter2D` 로 격자 |
 | `CommandEdgeLayer` | 모든 연결을 요소 1개에서 베지어로 그림(요소 수 최소화). 드래그 중 임시 연결선 |
-| `CommandNodeView` / `CommandPortView` | 제목, 입력 포트 1개, 출력 포트 N개, 선택/오류/실행 중 표시 |
+| `CommandNodeView` / `CommandPortView` | 제목, 입력 포트 1개, 출력 포트 N개, 선택/오류/실행 중 표시(5단계: 헤더 배지) |
 | `PanZoomManipulator` | 휠 줌(포인터 기준), 중클릭/Alt+드래그 팬 |
 | `NodeDragManipulator` | 노드 클릭 선택(Shift 추가 / Ctrl 토글) + 선택된 노드 일괄 이동(드래그 1회 = Undo 1단계) |
 | `RectSelectManipulator` | 빈 곳 드래그 사각 선택, Shift 추가 / Ctrl 토글, 빈 곳 클릭 시 선택 해제 |
@@ -332,8 +333,8 @@
   - 프로젝트의 전역 `EditorUtility` 정적 클래스가 에디터 어셈블리 전체에서 `UnityEditor.EditorUtility` 를 가린다.
   - 그래서 `EditorUtility.SetDirty(...)` 는 컴파일 에러가 난다.
   - 에디터 코드에서는 `UnityEditor.EditorUtility.SetDirty` 처럼 전체 이름으로 쓴다. 헬퍼 클래스 이름 변경은 범위 밖이므로 하지 않는다.
-- 복사/붙여넣기 시 nodeId 를 새로 발급하고, 선택 범위 내부 엣지만 ID 를 재매핑해 복제한다.
-- (선택) Play Mode 디버그: 에디터 전용 runner 레지스트리를 구독해 실행 중 노드를 하이라이트한다.
+- 복사/붙여넣기 시 nodeId 를 새로 발급하고, 선택 범위 내부 엣지만 ID 를 재매핑해 복제한다(5단계 구현, 9.6).
+- (선택) Play Mode 디버그: 실행 중 노드를 하이라이트한다. 구현(5단계): 별도 레지스트리 대신 `CommandSystem.ActiveRunners` 를 100ms 마다 읽기 전용으로 조회한다(9.6-4).
 
 ## 8. 예상 이슈와 대응
 | 이슈 | 대응 |
@@ -429,6 +430,22 @@
 | 8 | (구현 세부, 보고) 노드 인스펙터 재바인딩 | 노드 인덱스·`managedReferenceId` 가 바뀔 때만 다시 바인딩. 값 입력마다 캔버스가 재구성되어도 입력 포커스가 유지됨. 타입 선택 드로어도 참조가 바뀔 때만 하위 필드를 다시 만든다 | `CommandNodeInspector` |
 | 9 | (구현 세부, 보고) 생성 메뉴 분류 | `CommandContextType` 으로 흐름(Branch/Parallel/Join/End) / 데이터(SavePoint/SetVariable) / 명령(그 외). 노드 색과 같은 분류(`CommandNodeView.GetCategory`) | `CommandNodeCreateDropdown` |
 | 10 | (구현 세부, 보고) 변수 참조 드로어 | 그래프 안에서는 선언된 변수 드롭다운(이름·타입 복사, 인덱스 -1). 이름 없음·선언 없음·타입 불일치는 빨간 표시. 그래프 밖(데이터 에셋)에서는 이름·타입·인덱스 읽기 전용 | `GraphVariableReferenceDrawer` |
+
+### 9.6 5단계 결정 사항 (2026-11-29)
+| # | 질문 / 사안 | 결정 | 반영 위치 |
+|---|---|---|---|
+| 1 | 5단계 파일 목록, 디버그 하이라이트 포함 여부, 클립보드 위치 | 제시한 목록대로. 디버그 하이라이트 포함. 클립보드는 **시스템 클립보드**(`systemCopyBuffer`, JSON 문자열, 머리말 `CommandGraphClipboard/1`) — 다른 그래프로·도메인 리로드 후 붙여넣기 가능 | 1.1 |
+| 2 | 머리말은 있지만 JSON 이 깨진 클립보드 | **처리하지 않음**(try/catch·사전 검사 없음). 잡아도 복구할 방법이 없고 결론은 "기존 데이터 유지"로 같다. `EditorJsonUtility` 예외는 노드 추가 전에 나므로 그래프·Undo 는 바뀌지 않고, UI 이벤트 콜백 예외는 Unity 가 콘솔 로그로 남겨 원인 확인이 된다. 머리말 없는 일반 텍스트는 붙여넣기 불가로 거른다(메뉴 비활성) | `CommandGraphClipboard.TryDeserialize`, 13.2 |
+| 3 | 값 필드 표시(4단계 보고 사항) | 런타임 표식 `[VariableTypeField(nameof(variable), 타입)]` 을 `SetVariable` · `VariableCondition` 의 bool/int/float 값 필드에 붙이고, 같은 객체의 변수 참조 타입과 같을 때만 표시. 4단계 표식 방식과 같은 원칙 | `VariableTypeFieldDrawer` |
+| 4 | (구현 세부, 보고) 디버그 하이라이트 방식 | 데이터의 `sourceGraphGuid` 로 그래프를 찾고, `sourceHash` 가 현재 그래프 해시와 같을 때만 데이터 인덱스 → 그래프 노드 순서로 변환해 표시. 다르면 `Outdated`("export 필요")로 표시를 막는다. 런타임에는 읽기 전용 조회 2개만 추가 | `CommandGraphDebugHighlighter` |
+| 5 | (구현 세부, 보고) 붙여넣기 규칙 | 상대 위치 유지, 붙여넣기는 포인터 위치(복사 범위 왼쪽 위 기준), 복제(Ctrl+D)는 +30 이고 클립보드를 바꾸지 않음. 진입 노드 지정은 복사 안 함. 타입을 찾을 수 없는 명령은 건너뜀. 다른 그래프로 붙여넣은 변수 참조는 그 그래프의 선언 기준으로 검증기가 판정 | `CommandGraphCanvas`, `CommandGraphEditModel.PasteNodes` |
+| 6 | (구현 세부, 보고) 스타일 | 선택 노드에 붙은 연결 강조(색·두께 1.4배), 헤더 배지(오류 n / 경고 n / 실행 중), 노드 호버, 상태 테두리 우선순위: 실행 중 > 선택 > 오류 > 경고 > 진입 | `CommandGraph.uss` |
+
+#### 5단계 API 요약 (6단계 참고)
+- `CommandGraphClipboard`: `Serialize` / `TryDeserialize` / `Copy` / `CanPaste` / `CanDeserialize`, `PREFIX`. `CommandGraphEditModel.PasteNodes(entries, edges, offset)` → 새 ID 목록.
+- `CommandGraphCanvas`: `CopySelection` / `CutSelection` / `PasteAt(panelPos)` / `DuplicateSelection`, `ApplyRunningCounts`. 공용 명령 Copy/Cut/Paste/Duplicate 처리.
+- `CommandGraphWindow`: `DebugHighlighter`, `DebugText`. `CommandNodeView`: `RunningFlowCount`, `SetRunningFlowCount`, `IssueBadgeText`. `CommandEdgeLayer.SelectedEdgeCount`.
+- 런타임: `CommandSystem.ActiveRunners`, `CommandGraphRunner.GetActiveFlowNodeIndex(flow)`.
 
 #### 4단계 편집 API 요약 (5·6단계 참고)
 - `CommandGraphEditModel`: `AddNode(type, pos)` → id, `AddNodeConnected(type, pos, anchorNode, anchorPort, fromOutput)`, `RemoveNodes(ids)`, `MoveNodes(ids, positions)`, `Connect` / `Disconnect` / `DisconnectInput`, `SetEntryNode`, `PruneDanglingEdges` / `HasDanglingEdges`, `Changed`. 5단계 Copy/Paste 도 여기에 추가한다.
@@ -546,11 +563,13 @@
 | 2026-11-29 | 데이터는 그래프 옆 `_Data`, 그룹 `CommandData`, 버전은 해시 변경 시만, Join 짝은 자동 추론 | 9.3-1~4 |
 | 2026-11-29 | 3단계: `View/` 폴더, 구 Container 인스펙터는 안내만, 샘플 그래프 커밋 + `excludeFromBuildCheck`, 시작 조건 타입 선택은 4단계 | 9.4-1~5 |
 | 2026-11-29 | 4단계: 타입 선택은 표식 속성(`ManagedReferenceType`) 방식, 범위 밖 포트 연결은 자동 정리(별도 Undo, Undo 중에는 정리 안 함) | 9.5-1~3 |
+| 2026-11-29 | 5단계: 시스템 클립보드, 깨진 클립보드 JSON 은 처리하지 않음(기존 데이터 유지·예외 로그), 값 필드는 `VariableTypeField` 표식, 디버그 하이라이트 포함 | 9.6-1~3 |
 
 ### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
 - 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.
 - Assert 로 전제 조건을 확인한다. null 체크는 의도된 null 에만 쓴다. GameObject 계열 null 체크는 추가 전에 사용자에게 묻는다. try/catch 는 요청 시에만 쓴다. 단, I/O·세이브·Addressables 로드 실패는 명시적으로 처리한다.
 - 이 설계에서 try/catch 를 쓰는 곳은 `JsonFileCommandProgressStore` 내부의 파일 I/O 호출 **한 곳뿐**이다(읽기 블록에는 저장 파일 파싱 `JsonUtility.FromJson` 포함, 9.2-8). 그 외에는 추가하지 않는다.
+  - 클립보드 붙여넣기의 깨진 JSON 은 try/catch 없이 처리하지 않는 것으로 결정했다(9.6-2).
 - C# 수정 후 unity-pipeline 으로 컴파일하고 콘솔 에러 0 을 확인한다.
 
 ### 13.3 작업 환경 메모
@@ -562,6 +581,7 @@
 - 2단계 Export 스모크 순서: Edit Mode 에서 `--entry CommandGraphExportSmoke.RunEdit` → Title 씬 Play Mode 진입 후 `RunPlay` → Play Mode 종료 후 `Cleanup`(테스트 에셋 `Assets/ScriptableObects/CommandSystem/_Smoke/` 와 빈 `CommandData` 그룹·라벨 제거). 파일: `AgentScripts/CommandGraphExportSmoke.cs`.
 - 3단계 창 스모크 순서(모두 Edit Mode): `--entry CommandGraphWindowSmoke.CreateSample`(샘플이 없을 때만 생성, `--args '[true]'` 로 재생성) → `Run`(창 열기·노드/연결 수·줌/팬·전체 보기·Undo) → `unity command capture editor_window --window CommandGraphWindow --output-path Screenshots/CommandGraphWindow.png` → `RunIssues`(임시 그래프로 오류 표시·연결 해제·에셋 삭제 시 빈 상태, `_Smoke/` 는 스스로 삭제). `Screenshots/` 는 커밋하지 않는다.
 - 4단계 편집 스모크(Edit Mode): `--entry CommandGraphEditSmoke.Run --timeout 120`. 임시 그래프(`_Smoke/`)로 편집·Undo/Redo, 끊긴 연결 정리, 선택·인스펙터, 드로어, 실제 마우스 이벤트(`EditorWindow.SendEvent` 로 MouseDown/Drag/Up → 노드 드래그·사각 선택·포트 연결), 명령 이벤트(SoftDelete·SelectAll)를 확인하고 스스로 지운다. 중간에 실패하면 `--entry CommandGraphEditSmoke.Cleanup`.
+- 5단계 스모크 순서: Edit Mode `--entry CommandGraphPolishSmoke.RunEdit --timeout 120`(복사/붙여넣기·값 필드·강조·배지, 의도된 예외 로그 1건) → `PreparePlay`(디버그용 그래프 생성·export) → Title 씬 Play Mode, `CommandSystem.IsDataLoaded && IsSceneStarted` 대기 → `RunPlay --timeout 60` → Play Mode 종료 후 `Cleanup`(`_Smoke/`, 빈 `CommandData` 그룹·라벨 제거, 샘플 다시 열기). 파일: `AgentScripts/CommandGraphPolishSmoke.cs`.
 - 스크립트에서 연속 편집 후 `Undo.PerformUndo` 를 쓸 때는 단계마다 `Undo.IncrementCurrentGroup` 이 필요하다(같은 호출 안의 기록은 한 그룹으로 합쳐짐). 편집 모델은 내부에서 처리한다.
 - 프로젝트에 전역 `EventType` 이 있어 에디터 스크립트에서 IMGUI 이벤트 타입은 `UnityEngine.EventType` 전체 이름으로 쓴다.
 - 팝업(AdvancedDropdown 등)은 포커스를 잃으면 닫히므로 `script eval` 의 지연 뒤에는 남아 있지 않다. 위치는 열고 1프레임 뒤에 확인한다.
