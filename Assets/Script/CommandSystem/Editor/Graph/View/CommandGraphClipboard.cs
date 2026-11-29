@@ -24,8 +24,9 @@ public static class CommandGraphClipboard
         int idCount = nodeIds.Count;
         for (int i = 0; i < idCount; i++)
         {
+            // Start 는 그래프당 1개이므로 복사하지 않는다.
             CommandGraphNode node = graph.FindNodeOrNull(nodeIds[i]);
-            if (node == null || !included.Add(node.Id))
+            if (node == null || CommandGraph.IsStartContext(node.Context) || !included.Add(node.Id))
             {
                 continue;
             }

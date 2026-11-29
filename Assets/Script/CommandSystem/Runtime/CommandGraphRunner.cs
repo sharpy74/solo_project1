@@ -14,6 +14,7 @@ public sealed class CommandGraphRunner
     internal enum StepKind
     {
         Enter,
+        Begin,
         Complete,
         Undo,
         End,
@@ -179,6 +180,11 @@ public sealed class CommandGraphRunner
             {
                 case StepKind.Enter:
                     EnterNode(step.execution, step.value);
+                    break;
+
+                case StepKind.Begin:
+                    // Start 노드는 이력에 남기지 않는다(Undo 경계).
+                    CompleteNode(step.execution, 0, false);
                     break;
 
                 case StepKind.Complete:

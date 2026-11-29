@@ -16,6 +16,9 @@ public abstract class CommandContext
     /// <summary>흐름 출력 포트 개수. 에디터 포트 생성과 export 시 인접 배열 크기 계산에 쓴다.</summary>
     public abstract int OutputPortCount { get; }
 
+    /// <summary>흐름 입력 포트가 있는지. 에디터 포트 표시와 연결 가능 여부 판정에 쓴다.</summary>
+    public virtual bool HasInputPort => true;
+
     /// <summary>에디터에 표시할 출력 포트 이름.</summary>
     public virtual string GetOutputPortName(int port)
     {

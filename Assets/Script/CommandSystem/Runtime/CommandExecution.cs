@@ -72,7 +72,7 @@ public sealed class CommandExecution
 
     /// <summary>
     /// 이력에서 count 만큼 되돌아가 그 노드에 다시 진입한다.
-    /// Parallel/Join 경계와 SavePoint 재개 지점 이전으로는 되돌릴 수 없다(Assert).
+    /// Start 노드, Parallel/Join 경계, SavePoint 재개 지점 이전으로는 되돌릴 수 없다(Assert).
     /// </summary>
     public void Undo(int count)
     {
@@ -82,6 +82,17 @@ public sealed class CommandExecution
         }
 
         Runner.RequestStep(this, CommandGraphRunner.StepKind.Undo, count);
+    }
+
+    /// <summary>Start 노드 전용. 이력에 남기지 않고 출력 0 으로 진행한다.</summary>
+    internal void BeginFlow()
+    {
+        if (!TryBeginStep())
+        {
+            return;
+        }
+
+        Runner.RequestStep(this, CommandGraphRunner.StepKind.Begin, 0);
     }
 
     /// <summary>End 노드 전용. 이 흐름을 종료한다.</summary>

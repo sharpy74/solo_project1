@@ -162,6 +162,7 @@ public static class CommandGraphPolishSmoke
         await WaitViewSynced();
 
         await TestCopyPaste();
+        await TestStartNode();
         await TestCrossGraphAndInvalidClipboard();
         await TestVariableTypeFields();
         await TestStyles();
@@ -238,6 +239,57 @@ public static class CommandGraphPolishSmoke
         await WaitViewSynced();
     }
 
+    private static int CountStart(CommandGraph target)
+    {
+        int count = 0;
+        for (int i = 0; i < target.Nodes.Count; i++)
+        {
+            if (target.Nodes[i].Context is Start) count++;
+        }
+        return count;
+    }
+
+    /// <summary>7단계: Start 노드는 복사·삭제·잘라내기·복제 대상이 아니고 입력 포트가 없다.</summary>
+    private static async Task TestStartNode()
+    {
+        CommandGraphSelection selection = window.Selection;
+        int start = CommandGraph.START_NODE_ID;
+        int wait = FindNodeId(graph, CommandContextType.WaitForSeconds);
+        int nodeCount = graph.Nodes.Count;
+
+        CommandNodeView startView = window.Canvas.FindNodeViewOrNull(start);
+        Check("S-1 Start 노드 뷰: 입력 포트 없음(숨김)", startView != null && !startView.HasInputPort
+            && startView.InputPort.resolvedStyle.display == DisplayStyle.None);
+
+        // Start + 다른 노드 복사 → 붙여넣기: Start 는 빠진다.
+        selection.SetRange(new List<int> { start, wait });
+        await Command("Copy");
+        await Command("Paste");
+        Check("S-2 Start 포함 복사·붙여넣기: Start 제외 1개만 추가", graph.Nodes.Count == nodeCount + 1 && CountStart(graph) == 1, $"{graph.Nodes.Count}");
+        Undo.PerformUndo();
+        await WaitViewSynced();
+
+        // Start 만 선택: 복사·잘라내기·복제·삭제 모두 아무 일도 없다.
+        string clipboard = EditorGUIUtility.systemCopyBuffer;
+        selection.Set(start);
+        await Command("Copy");
+        await Command("Cut");
+        await Command("Duplicate");
+        await Command("SoftDelete");
+        Check("S-3 Start 만 선택: 복사·잘라내기·복제·삭제 무시", graph.Nodes.Count == nodeCount && CountStart(graph) == 1
+            && EditorGUIUtility.systemCopyBuffer == clipboard && selection.Contains(start), $"{graph.Nodes.Count}");
+
+        // 전체 선택 후 삭제: Start 만 남고 선택 유지.
+        await Command("SelectAll");
+        await Command("SoftDelete");
+        Check("S-4 전체 선택 삭제: Start 만 남고 선택 유지", graph.Nodes.Count == 1 && graph.Nodes[0].Id == start && selection.Single == start,
+            $"{graph.Nodes.Count}");
+        Check("S-5 진입 노드가 지워지면 Start 로 복귀", graph.EntryNodeId == start);
+        Undo.PerformUndo();
+        Check("S-6 Undo: 노드·진입 복원", graph.Nodes.Count == nodeCount && graph.EntryNodeId == wait);
+        await WaitViewSynced();
+    }
+
     private static async Task TestCrossGraphAndInvalidClipboard()
     {
         CommandGraphSelection selection = window.Selection;
@@ -257,7 +309,7 @@ public static class CommandGraphPolishSmoke
         window = CommandGraphWindow.Open(other);
         await WaitViewSynced();
         await Command("Paste");
-        Check("2-1 다른 그래프로 붙여넣기", other.Nodes.Count == 1 && other.Nodes[0].Context is Branch);
+        Check("2-1 다른 그래프로 붙여넣기(Start 뒤에 추가)", other.Nodes.Count == 2 && other.Nodes[1].Context is Branch);
         bool brokenReported = CommandGraphValidator.Validate(other).issues.Any(i => i.severity == CommandGraphIssueSeverity.Error && i.message.Contains("count"));
         Check("2-2 선언 없는 변수 참조는 검증 오류", brokenReported);
 
@@ -265,7 +317,7 @@ public static class CommandGraphPolishSmoke
         EditorGUIUtility.systemCopyBuffer = "hello";
         Check("2-3 일반 텍스트는 붙여넣기 불가", !CommandGraphClipboard.CanPaste());
         await Command("Paste");
-        Check("2-4 일반 텍스트 Paste 명령은 무시", other.Nodes.Count == 1);
+        Check("2-4 일반 텍스트 Paste 명령은 무시", other.Nodes.Count == 2);
 
         // 깨진 JSON(머리말은 있음): 처리하지 않는다(9.6-2). 실제 Paste 명령 경로에서 예외 로그 1건만 남고 그래프는 그대로여야 한다.
         EditorGUIUtility.systemCopyBuffer = CommandGraphClipboard.PREFIX + "{ broken";

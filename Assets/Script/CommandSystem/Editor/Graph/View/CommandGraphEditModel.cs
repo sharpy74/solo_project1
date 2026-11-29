@@ -39,7 +39,9 @@ public sealed class CommandGraphEditModel
     /// </summary>
     public int AddNodeConnected(Type contextType, Vector2 position, int anchorNodeId, int anchorPort, bool fromOutput)
     {
-        Debug.Assert(Graph.FindNodeIndex(anchorNodeId) >= 0, $"노드가 없습니다: {anchorNodeId}");
+        CommandGraphNode anchor = Graph.FindNodeOrNull(anchorNodeId);
+        Debug.Assert(anchor != null, $"노드가 없습니다: {anchorNodeId}");
+        Debug.Assert(fromOutput || anchor.Context == null || anchor.Context.HasInputPort, $"입력 포트가 없는 노드입니다: {anchorNodeId}");
 
         Begin("노드 추가 후 연결");
         CommandContext context = CreateContext(contextType);
@@ -76,7 +78,8 @@ public sealed class CommandGraphEditModel
         for (int i = 0; i < entryCount; i++)
         {
             CommandGraphClipboardPayload.Entry entry = entries[i];
-            if (entry.context == null || idMap.ContainsKey(entry.id))
+            // 클립보드는 외부 데이터이므로 Start(그래프당 1개)가 들어 있으면 명시적으로 건너뛴다.
+            if (entry.context == null || CommandGraph.IsStartContext(entry.context) || idMap.ContainsKey(entry.id))
             {
                 continue;
             }
@@ -107,19 +110,33 @@ public sealed class CommandGraphEditModel
         return newIds;
     }
 
+    /// <summary>노드를 지운다. Start 노드는 지울 수 없으므로 건너뛰고, 지울 노드가 없으면 Undo 단계도 만들지 않는다.</summary>
     public void RemoveNodes(IReadOnlyList<int> nodeIds)
     {
         Debug.Assert(nodeIds != null);
-        if (nodeIds.Count == 0)
+
+        int loopCount = nodeIds.Count;
+        int removeCount = 0;
+        for (int i = 0; i < loopCount; i++)
+        {
+            if (nodeIds[i] != CommandGraph.START_NODE_ID)
+            {
+                removeCount++;
+            }
+        }
+
+        if (removeCount == 0)
         {
             return;
         }
 
-        Begin(nodeIds.Count == 1 ? "노드 삭제" : $"노드 {nodeIds.Count}개 삭제");
-        int loopCount = nodeIds.Count;
+        Begin(removeCount == 1 ? "노드 삭제" : $"노드 {removeCount}개 삭제");
         for (int i = 0; i < loopCount; i++)
         {
-            Graph.RemoveNode(nodeIds[i]);
+            if (nodeIds[i] != CommandGraph.START_NODE_ID)
+            {
+                Graph.RemoveNode(nodeIds[i]);
+            }
         }
         End();
     }
@@ -148,8 +165,10 @@ public sealed class CommandGraphEditModel
     public void Connect(int fromNodeId, int fromPort, int toNodeId)
     {
         CommandGraphNode from = Graph.FindNodeOrNull(fromNodeId);
-        Debug.Assert(from != null && Graph.FindNodeIndex(toNodeId) >= 0, "연결할 노드가 없습니다.");
+        CommandGraphNode to = Graph.FindNodeOrNull(toNodeId);
+        Debug.Assert(from != null && to != null, "연결할 노드가 없습니다.");
         Debug.Assert(from.Context != null && fromPort >= 0 && fromPort < from.Context.OutputPortCount, $"출력 포트 범위 밖: {fromPort}");
+        Debug.Assert(to.Context == null || to.Context.HasInputPort, $"입력 포트가 없는 노드입니다: {toNodeId}");
 
         Begin("연결");
         Graph.Connect(fromNodeId, fromPort, toNodeId);

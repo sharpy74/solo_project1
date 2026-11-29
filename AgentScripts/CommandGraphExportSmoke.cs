@@ -98,7 +98,7 @@ public static class CommandGraphExportSmoke
     }
 
     /// <summary>
-    /// 검증 대상 그래프: SetVariable(count=7) → SavePoint → Parallel(2) → [Wait → Join] [SetVariable(count+=1) → Join]
+    /// 검증 대상 그래프: Start → SetVariable(count=7) → SavePoint → Parallel(2) → [Wait → Join] [SetVariable(count+=1) → Join]
     /// → Join All → Branch(count == 8) → True: End / False: Wait 30(구분용)
     /// </summary>
     private static CommandGraph CreateMainGraph(out Dictionary<string, int> ids)
@@ -123,7 +123,8 @@ public static class CommandGraphExportSmoke
             ["longWait"] = graph.AddNode(Wait(30.0f), new Vector2(1200, 100)),
         };
 
-        graph.EntryNodeId = ids["set"];
+        // 릴리즈 형태: 진입 = Start(기본값), Start → set.
+        graph.Connect(CommandGraph.START_NODE_ID, 0, ids["set"]);
         graph.Connect(ids["set"], 0, ids["save"]);
         graph.Connect(ids["save"], 0, ids["par"]);
         graph.Connect(ids["par"], 0, ids["wait"]);
@@ -179,10 +180,12 @@ public static class CommandGraphExportSmoke
         int idx(string key) => graph.FindNodeIndex(ids[key]);
         int parIndex = idx("par");
         int joinIndex = idx("join");
-        bool arraysOk = data.NodeCount == 9
+        bool arraysOk = data.NodeCount == 10
             && data.Identifier == ID
             && data.ProgressPolicy == CommandProgressPolicy.ResumeFromSavePoint
-            && data.EntryIndex == idx("set")
+            && data.EntryIndex == graph.FindNodeIndex(CommandGraph.START_NODE_ID)
+            && data.GetContext(data.EntryIndex) is Start
+            && data.GetOutputTarget(data.EntryIndex, 0) == idx("set")
             && data.GetOutputTarget(idx("set"), 0) == idx("save")
             && data.GetOutputTarget(parIndex, 0) == idx("wait")
             && data.GetOutputTarget(parIndex, 1) == idx("add")
@@ -260,6 +263,7 @@ public static class CommandGraphExportSmoke
         {
             CommandGraph g = NewGraph(91101);
             g.AddNode(new End(), Vector2.zero);
+            g.EntryNodeId = CommandGraph.NO_NODE;
             var r = CommandGraphValidator.Validate(g);
             Check("V1. 진입 노드 없음 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "진입 노드"), r.ToReport());
         }
@@ -354,6 +358,69 @@ public static class CommandGraphExportSmoke
             Check("V11. 도달 불가 노드 → 경고", HasIssue(r, CommandGraphIssueSeverity.Warning, "도달할 수 없는") && !r.HasError, r.ToReport());
         }
 
+        // ---------- Start 노드 (7단계) ----------
+        {
+            CommandGraph g = NewGraph(91112);
+            bool hasStart = g.Nodes.Count == 1 && g.Nodes[0].Id == CommandGraph.START_NODE_ID && g.Nodes[0].Context is Start
+                && g.EntryNodeId == CommandGraph.START_NODE_ID;
+            var r = CommandGraphValidator.Validate(g);
+            Check("S1. 새 그래프: Start(ID 1) 1개, 진입 = Start, 오류 0, Start 미연결 경고 1",
+                hasStart && !r.HasError && r.issues.Count == 1 && HasIssue(r, CommandGraphIssueSeverity.Warning, "Start 가 연결되지"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91113);
+            g.EntryNodeId = g.AddNode(new End(), Vector2.zero);
+            var r = CommandGraphValidator.Validate(g);
+            Check("S2. 진입을 옮겨도 Start 에는 도달 불가·미연결 경고 없음", r.issues.Count == 0, r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91114);
+            int end = g.AddNode(new End(), Vector2.zero);
+            int wait = g.AddNode(Wait(1), Vector2.zero);
+            g.Connect(CommandGraph.START_NODE_ID, 0, wait);
+            g.EntryNodeId = wait;
+            g.RemoveNode(wait);
+            Check("S3. 진입 노드 삭제 시 진입이 Start 로 복귀", g.EntryNodeId == CommandGraph.START_NODE_ID && g.FindNodeIndex(end) >= 0);
+        }
+        {
+            CommandGraph g = NewGraph(91115);
+            int wait = g.AddNode(Wait(1), Vector2.zero);
+            g.Connect(CommandGraph.START_NODE_ID, 0, wait);
+            ((List<CommandGraphEdge>)Get(g, "edges")).Add(new CommandGraphEdge(wait, 0, CommandGraph.START_NODE_ID));
+            var r = CommandGraphValidator.Validate(g);
+            Check("S4. Start 로 들어오는 연결 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "입력 포트가 없는"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91116);
+            ((List<CommandGraphNode>)Get(g, "nodes")).RemoveAt(0);
+            g.EntryNodeId = g.AddNode(new End(), Vector2.zero);
+            var r = CommandGraphValidator.Validate(g);
+            Check("S5. Start 없음 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "Start 노드가 없습니다"), r.ToReport());
+        }
+        {
+            CommandGraph g = NewGraph(91117);
+            ((List<CommandGraphNode>)Get(g, "nodes")).Add(new CommandGraphNode(50, Vector2.zero, new Start()));
+            var r = CommandGraphValidator.Validate(g);
+            Check("S6. Start 2개 → 오류", HasIssue(r, CommandGraphIssueSeverity.Error, "Start 노드의 ID"), r.ToReport());
+        }
+        {
+            int next = CommandGraph.FindNextIdentifier();
+            Check("S7. 다음 identifier = 기존 그래프 최대값 + 1(이상)", next > ID, next.ToString());
+        }
+        {
+            // 빌드 규칙: 디버깅용 진입 변경·Start 미연결은 빌드 전 검사에서만 문제로 본다.
+            graph.EntryNodeId = ids["set"];
+            List<string> entryProblems = CommandGraphBuildCheck.CollectProblems();
+            graph.EntryNodeId = CommandGraph.START_NODE_ID;
+            graph.Disconnect(CommandGraph.START_NODE_ID, 0);
+            List<string> connectProblems = CommandGraphBuildCheck.CollectProblems();
+            graph.Connect(CommandGraph.START_NODE_ID, 0, ids["set"]);
+            List<string> restored = CommandGraphBuildCheck.CollectProblems();
+            Check("S8. 빌드 검사: 진입 ≠ Start 오류", entryProblems.Exists(p => p.Contains("진입 노드가 Start 가 아닙니다")), string.Join(" / ", entryProblems));
+            Check("S9. 빌드 검사: Start 미연결 오류", connectProblems.Exists(p => p.Contains("Start 가 연결되지 않았습니다")), string.Join(" / ", connectProblems));
+            Check("S10. 되돌리면 빌드 검사 통과", restored.Count == 0, string.Join(" / ", restored));
+        }
+
         return End();
     }
 
@@ -374,7 +441,7 @@ public static class CommandGraphExportSmoke
         bool started = CommandSystem.CreateNewCommandBehaviour(ID);
         bool saved = store.TryLoad(ID, out CommandProgressRecord record);
         Check("P1. Addressables 로 로드한 데이터로 시작, SavePoint 저장(count=7)",
-            started && saved && record.savePointIndex == 1 && record.intValues.Length == 1 && record.intValues[0] == 7 && record.boolValues.Length == 1 && record.boolValues[0],
+            started && saved && record.savePointIndex == 2 /* Start(0) → set(1) → save(2) */ && record.intValues.Length == 1 && record.intValues[0] == 7 && record.boolValues.Length == 1 && record.boolValues[0],
             saved ? JsonUtility.ToJson(record) : $"started {started}, saved {saved}");
 
         end = Time.realtimeSinceStartup + 3.0f;

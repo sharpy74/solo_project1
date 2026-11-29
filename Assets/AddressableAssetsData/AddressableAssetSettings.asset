@@ -16,6 +16,7 @@ MonoBehaviour:
   m_currentHash:
     serializedVersion: 2
     Hash: 00000000000000000000000000000000
+  m_DisableWriteTypeTree: 0
   m_OptimizeCatalogSize: 0
   m_BuildRemoteCatalog: 0
   m_CatalogRequestsTimeout: 0
@@ -66,6 +67,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 5296e54dc40971c4e898009987c2e19d, type: 2}
   - {fileID: 11400000, guid: 6939eb5e8435db84db8f7376af6a63d6, type: 2}
   - {fileID: 11400000, guid: ead4466496101484087d3ee14cac6c28, type: 2}
+  - {fileID: 11400000, guid: 3e277b76c63e88c43b0b1d4a3914e3af, type: 2}
   m_BuildSettings:
     m_LogResourceManagerExceptions: 1
     m_BundleBuildPath: Temp/com.unity.addressables/AssetBundles
@@ -107,6 +109,7 @@ MonoBehaviour:
     - IngamePrefab
     - IngameUI
     - IngameSprite
+    - CommandData
   m_SchemaTemplates: []
   m_GroupTemplateObjects:
   - {fileID: 11400000, guid: c1e4a2275e915f94ca165719f2a78a5a, type: 2}

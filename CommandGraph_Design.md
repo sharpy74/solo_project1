@@ -22,6 +22,7 @@
 | 4. 편집 기능 | 완료 (2026-11-29) | 스모크 57/57(`AgentScripts/CommandGraphEditSmoke.cs`), 3단계 스모크 Run·RunIssues, 2단계 Edit 22/22 회귀 통과. 결정 9.5 |
 | 5. 복사/붙여넣기·스타일·디버그 | 완료 (2026-11-29) | 스모크 Edit 29/29 · Play 9/9(`AgentScripts/CommandGraphPolishSmoke.cs`), 4·3·2·1단계 스모크 회귀 통과. 결정 9.6 |
 | 6. 기존 클래스·에셋 제거 | 완료 (2026-11-29) | 사용자 확인 후 삭제. 컴파일 에러 0, 5·4·3·2·1단계 스모크 회귀 통과. 결정 9.7 |
+| 7. Start 노드 | 완료 (2026-11-29) | 14장, 결정 9.8. 스모크 전부 통과: Export Edit 32/32 · Play 2/2, Edit ALL PASS, Polish Edit 35/35 · Play ALL PASS, Window Run·RunIssues ALL PASS, 런타임 23/23. 생성 메뉴(identifier 자동 지정)는 수동 확인 필요 |
 
 ## 1. 배경 (Context)
 - 현재 구조: `CommandContextContainer`(SO) → `CommandContextNode`(SO) → `[SerializeReference] List<CommandContext>`.
@@ -448,6 +449,15 @@
 | 2 | 삭제 후 미사용 enum | 둘 다 삭제: `BeginCommandConditionType`(구 Node 전용), `CommandContextGroupType`(이미 미사용) | 1.1 |
 | 3 | 범위 밖 `CLAUDE.md` | CommandSystem 설명 중 "CommandContextContainer 커스텀 인스펙터" 문장만 "CommandGraph 그래프 에디터(`CommandSystem/Editor/Graph`, 설계는 이 문서)" 로 갱신(사용자 승인) | CLAUDE.md |
 
+### 9.8 7단계 결정 사항 (2026-11-29, 14장)
+1. 진입 노드 지정(`entryNodeId`)은 유지한다. 새 그래프의 기본 진입이 Start 이고, 디버깅용으로 다른 노드로 옮길 수 있다.
+2. Start ID = 1, `NO_NODE` = 0 유지. 기존 에셋 마이그레이션 없음(샘플은 `CreateSample --args '[true]'` 로 재생성).
+3. Start 미연결(진입 = Start)은 경고. Start 자신은 도달 불가 경고에서 제외.
+4. "진입 = Start + Start 연결" 은 빌드 전 검사에서만 강제한다.
+5. 진입 노드를 지우면 Start 로 되돌린다.
+6. 새 그래프 identifier 는 생성 메뉴에서 기존 최대값 + 1 로 1회 지정한다. `CreateAssetMenu` 를 같은 경로의 `[MenuItem]` + `ProjectWindowUtil.CreateAsset` 으로 바꿨다.
+7. 사용자 메모: 써 보고 과스펙이면 7단계 전체를 되돌릴 수 있다. 그래서 변경은 7단계 커밋 하나로 묶는다.
+
 #### 5단계 API 요약 (6단계 참고)
 - `CommandGraphClipboard`: `Serialize` / `TryDeserialize` / `Copy` / `CanPaste` / `CanDeserialize`, `PREFIX`. `CommandGraphEditModel.PasteNodes(entries, edges, offset)` → 새 ID 목록.
 - `CommandGraphCanvas`: `CopySelection` / `CutSelection` / `PasteAt(panelPos)` / `DuplicateSelection`, `ApplyRunningCounts`. 공용 명령 Copy/Cut/Paste/Duplicate 처리.
@@ -572,6 +582,7 @@
 | 2026-11-29 | 4단계: 타입 선택은 표식 속성(`ManagedReferenceType`) 방식, 범위 밖 포트 연결은 자동 정리(별도 Undo, Undo 중에는 정리 안 함) | 9.5-1~3 |
 | 2026-11-29 | 5단계: 시스템 클립보드, 깨진 클립보드 JSON 은 처리하지 않음(기존 데이터 유지·예외 로그), 값 필드는 `VariableTypeField` 표식, 디버그 하이라이트 포함 | 9.6-1~3 |
 | 2026-11-29 | 6단계: 구 Node/Container 클래스·인스펙터·빈 에셋 삭제, 미사용 enum 2개 삭제, CLAUDE.md CommandSystem 설명 1문장 갱신 | 9.7-1~3 |
+| 2026-11-29 | 7단계: Start 노드(ID 1, 추가·삭제 불가), 진입 지정 유지, 미연결 경고, 빌드 규칙, 진입 삭제 시 Start 복귀, identifier 자동 지정 | 9.8, 14장 |
 
 ### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
 - 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.
@@ -615,3 +626,76 @@
 - 구현 착수 조건
   - 9장과 9.1 의 질문은 모두 답변을 받았다(2026-11-28). 남은 질문은 없다.
   - 0장의 진행 현황 표 기준으로 1단계부터 착수할 수 있다.
+
+## 14. 7단계: Start 노드 (2026-11-29 구현 완료)
+
+### 14.1 요구 사항
+- 목적 1: 그래프 SO 를 처음 만들었을 때 바로 오류를 보지 않고 간단하게 시작할 수 있게 한다.
+- 목적 2: Start 노드는 사용자가 추가·제거할 수 없고, 그래프당 정확히 1개만 있다.
+- Start 노드 ID 는 언제나 **1** 이다. `NO_NODE` 는 지금처럼 **0** 을 유지한다.
+- **진입 노드 지정(`entryNodeId`)은 그대로 둔다.** 새 그래프의 기본 진입 노드가 Start 이고, 다른 노드로 바꿀 수도 있다.
+- 기존 그래프 에셋 마이그레이션은 고려하지 않는다(사용자 확인: 별도로 만든 SO 없음). 커밋된 샘플(`Samples/SampleCommandGraph.asset`)은 스모크의 `CreateSample` 로 다시 만든다.
+
+### 14.2 현재 동작 (새 그래프 생성 직후)
+- 노드 0개, `entryNodeId = 0`, `identifier = 0`.
+- 검증 결과: "진입 노드가 지정되지 않았거나 존재하지 않습니다." **오류**. 저장 시 자동 export 가 실패로 표시된다.
+- 다른 그래프가 identifier 0 을 쓰면 "identifier 중복" **오류**도 난다(14.5-3).
+
+### 14.3 설계
+| 항목 | 내용 | 근거 |
+|---|---|---|
+| 런타임 클래스 | `Command/Flow/Start.cs`: `CommandContext` 파생, 출력 1(`Next`), 입력 없음. `OnEnter` 에서 `execution.BeginFlow()`(internal) 호출 | `End` 와 같은 흐름 노드 패턴. `CommandGraphData` 형식은 바꾸지 않고 일반 노드로 export 한다 |
+| Undo 경계 | runner 에 `StepKind.Begin` 추가 → `CompleteNode(execution, 0, recordHistory: false)`. Start 는 이력에 남지 않는다 | 첫 노드에서 Undo 시 Start 로 돌아가 즉시 재진행하는 동작을 막는다. 지금(진입 노드 = 첫 노드)과 결과가 같다(이력 없음 → Assert) |
+| enum | `CommandContextType.Start` 를 `End` 뒤에 추가 | 기존 값 유지. 상태 풀은 `Type` 키라 영향 없음 |
+| 입력 포트 | `CommandContext` 에 `virtual bool HasInputPort => true`, Start 는 false. 노드 뷰는 입력 포트를 숨긴다(객체는 유지해 null 분기를 늘리지 않음) | `OutputPortCount` 와 같은 수준의 포트 정의 |
+| ID | `CommandGraph.START_NODE_ID = 1`. 필드 초기값 `nextNodeId = 2`. 일반 노드는 2 부터 | 요청 |
+| 생성 시 존재 | `CommandGraph` 필드 초기화에서 `nodes` 에 Start(ID 1, 위치 (0,0)) 를 넣고 `entryNodeId = START_NODE_ID` 로 둔다. 에셋 메뉴 생성·`CreateInstance` 모두 생성자를 거친다. 기존 에셋 로드 시에는 역직렬화가 덮어쓴다 | `Reset` 은 `CreateInstance` 에서 호출되지 않아 쓰지 않는다 |
+| 추가 불가 | `CommandNodeCreateDropdown` 에서 Start 제외(노드 추가 후 연결 메뉴도 같은 드롭다운). `CommandGraph.AddNode` / `EditModel.AddNode` 는 Start 타입이면 Assert | 코드 전제 조건이므로 Assert |
+| 제거 불가 | `CommandGraph.RemoveNode(START_NODE_ID)` 는 Assert. `EditModel.RemoveNodes` 는 Start 를 건너뛰고, 남는 대상이 없으면 Undo 단계도 만들지 않는다(전체 선택 후 Delete 대응). 우클릭 "삭제" 는 Start 만 선택했을 때 비활성 | 사용자 조작은 조용히 건너뛰고, 코드 직접 호출은 Assert |
+| 복사/잘라내기/복제/붙여넣기 | `Clipboard.Copy` 는 Start 제외(Start 만 선택이면 복사 안 함 → 잘라내기·복제도 아무것도 안 함). `PasteNodes` 는 Start 명령 항목을 건너뛴다 | 클립보드 텍스트는 외부 데이터라 명시적으로 건너뜀 |
+| 연결 | `EdgeConnectManipulator`: 노드 본체에 놓아 입력으로 연결할 때 `HasInputPort` 가 false 면 무시. `EditModel.Connect` 는 Assert. Start 출력 → 다른 노드는 일반 노드와 같다 | |
+| 진입 노드 삭제 시 | `CommandGraph.RemoveNode` 에서 지운 노드가 진입 노드면 `NO_NODE` 대신 **Start 로 되돌린다** | 목적 1. 진입 노드를 지워도 오류가 생기지 않는다(14.6-2) |
+| 표시 | 제목 "Start", 분류 흐름. 진입이면 기존처럼 "▶" + 초록 테두리 | 기존 진입 표시 재사용 |
+| 인스펙터 | Start 는 편집할 값이 없으므로 `contextFlag` 도 숨기고 "설정 항목이 없습니다" 안내만 표시 | `MoveNextImmediate`·`BlockBackspace` 는 Start 에서 의미가 없다 |
+| 분석 | 변경 없음(진입은 `entryNodeId` 기준). Start 는 입력이 없어 병렬 구간 추론에 끼지 않는다 | |
+| 검증 (오류) | Start 가 없음 / Start 가 2개 이상 / Start 의 ID 가 1 이 아님 / Start 로 들어오는 연결. 편집기로는 만들 수 없고 YAML 직접 수정·옛 샘플에서만 생긴다 | 목적 2 |
+| 검증 (도달 불가) | 진입 노드를 Start 가 아닌 노드로 바꾸면 Start 는 도달 불가가 된다. Start 는 지울 수 없어 고칠 방법이 없으므로 **Start 자신은 도달 불가 경고에서 제외**한다. Start 뒤에 연결된 노드는 지금처럼 경고 | 해결 불가능한 경고는 남기지 않는다(14.6-1) |
+| 검증 (Start 미연결) | 진입이 Start 이고 출력이 비어 있으면 **경고**(오류 아님, export 가능): "Start 가 연결되지 않아 실행하면 바로 완료됩니다." 부작용은 14.5-10 | 목적 1 은 "오류 없음"이므로 경고는 허용. 진입 노드를 지워 Start 로 돌아간 경우 알아챌 수 있게 한다(14.6-1) |
+| 빌드(릴리즈) 규칙 | 에디터에서는 디버깅을 위해 진입을 아무 노드로 바꿔 export·실행할 수 있다. **빌드 전 검사(`CommandGraphBuildCheck`)에서만** "진입 노드가 Start 가 아님", "Start 가 연결되지 않음" 을 문제로 보고 빌드를 중단한다. `Check Export State` 메뉴도 같은 검사를 쓴다. `excludeFromBuildCheck` 그래프는 제외 | 사용자 결정(2026-11-29): 에디터 플레이 중 빠른 디버깅이 주목적, 최종 형태 보장은 빌드 단계에서 |
+
+### 14.4 수정·생성 파일
+- 런타임: `Command/Flow/Start.cs`(신규), `RequireImplement/CommandContextType.cs`, `CommandContext.cs`(`HasInputPort`), `Runtime/CommandExecution.cs`(`BeginFlow`), `Runtime/CommandGraphRunner.cs`(`StepKind.Begin`)
+- 에디터 데이터·검증: `Editor/Graph/Data/CommandGraph.cs`, `CommandGraphValidator.cs`, `CommandGraphBuildCheck.cs`(빌드 규칙)
+- 에디터 뷰: `View/CommandGraphEditModel.cs`, `View/CommandGraphCanvas.cs`(삭제 메뉴 상태), `View/CommandNodeView.cs`(입력 포트 숨김, 분류), `View/EdgeConnectManipulator.cs`, `View/CommandGraphClipboard.cs`, `View/CommandNodeCreateDropdown.cs`, `View/CommandNodeInspector.cs`(Start 안내), `CommandGraph.uss`(입력 포트 숨김이 클래스 방식이면)
+- 에셋: `Samples/SampleCommandGraph.asset` 재생성(Start → `WaitEnterScene` …, 진입 = Start), `_Data` 재 export
+- 스모크(`AgentScripts/`): 모든 그래프에 Start 가 1개 먼저 있으므로 노드 수·ID 기대값(1·2·3 → 2·3·4), 전체 선택 수, 사각 선택 수, export 노드 수·인덱스 검사가 바뀐다. Export·Window·Edit·Polish 4개 수정 + Start 검사 추가. 1단계 런타임 스모크(`CommandGraphSmoke.cs`)는 데이터를 직접 만들므로 Start 런타임 검사만 추가
+- 문서: 이 문서(9.8·13.1·진행 현황), `CommandSystem_Manual.md`(새 그래프 만들기 절, 진입 노드 설명, 흐름 노드 표, 오류 표)
+
+### 14.5 추가로 발견한 문제와 검토
+1. **진입 노드를 다른 노드로 옮기면 Start 가 해결할 수 없는 경고를 낸다** → Start 만 도달 불가 경고에서 제외(14.3).
+2. **진입 노드를 지우면 `NO_NODE` 가 되어 오류** → Start 로 되돌림(14.3). 설정 패널에서 직접 0 이나 없는 ID 를 입력한 경우는 지금처럼 오류.
+3. **새 그래프의 identifier 가 0 이라 두 번째 새 그래프부터 "identifier 중복" 오류**가 난다. 목적 1 과 직접 관련된다. 방안: (a) 그대로 두고 사용자가 입력, (b) 생성 시 기존 그래프 최대값 + 1 을 자동 지정. (b) 는 생성자에서 `AssetDatabase` 를 쓸 수 없어 `OnValidate`/에셋 후처리기가 필요하다 → 14.6-3 에서 확인.
+4. **저장 시 자동 export**: 새 그래프(Start 만)도 이제 유효하므로 처음 저장할 때 `_Data` 에셋과 Addressables `CommandData` 그룹 항목이 바로 생긴다. 지금은 오류라 생기지 않았다. 의도된 동작으로 본다.
+5. **이름 `Start`**: 전역 네임스페이스라 `Start()` 메서드를 가진 클래스(MonoBehaviour, `CommandGraphRunner`) 안의 식 위치(`x is Start`)에서는 메서드로 해석될 수 있다. 그래프 코드에서는 그런 위치에 쓰지 않고, 판별은 `CommandContextType.Start` 로 한다. `End` 와 맞춰 `Start` 로 한다.
+6. **Undo/Redo**: 모든 편집이 `Undo.RecordObject` 로 그래프 전체를 기록하고 Start 는 어떤 편집으로도 지워지지 않으므로 Undo 로 Start 없는 상태가 생기지 않는다.
+7. **Start 의 `MoveNextImmediate` 플래그**: 인스펙터에서 숨기지만 YAML 로 켜져 있어도 `BeginFlow` 요청이 먼저 들어가 중복 요청으로 무시된다. 문제 없음.
+8. **디버그 하이라이트**: Start 는 진입 즉시 넘어가 같은 프레임에 끝나므로 실행 중 표시가 보이지 않는다. 의도된 동작.
+9. **노드 배치**: Start 는 (0,0) 에 생긴다. 창을 처음 열면 전체 보기로 Start 가 화면 중앙에 온다(기존 FrameAll 동작 확인 필요).
+10. **Start 미연결 그래프를 실행했을 때의 부작용** (진입 노드 삭제 → Start 로 복귀하면 생길 수 있음)
+    - 실행: `StartRunner` 안에서 Start 진입 → 대상 없음 → 흐름 종료 → 그 자리에서 "정상 완료" 처리. 런타임 오류는 없다.
+    - 저장 시 자동 export: 지금은 진입 노드를 지우면 오류라 export 가 막히고 이전 `_Data` 가 남았다. 바뀐 뒤에는 빈 그래프가 그대로 export 되어 이전 데이터를 덮어쓴다.
+    - 시작 조건 `Once`: 완료로 처리되므로 완료 기록(`CommandProgress/{identifier}.json`)이 저장된다. 이후 노드를 다시 이어 export 해도 `Once` 는 완료 기록만 보므로 **다시 시작되지 않는다**(`ResetProgress` 또는 파일 삭제 필요). 가장 눈에 띄지 않는 부작용이다.
+    - 진행 정책 `ResumeFromSavePoint`: 완료 시 저장 기록을 지우므로 로컬 저장 위치가 사라진다(어차피 export 버전이 바뀌면 저장 위치는 무효 처리된다).
+    - 위 부작용은 "그래프가 즉시 완료됨" 에서 오는 것이고, 노드가 있는 그래프를 끝까지 실행했을 때와 같은 동작이다. 영향은 개발 PC 의 로컬 진행 파일뿐이고, 빌드는 빌드 규칙(14.3)으로 막힌다.
+    - 대응: 검증 **경고**로 창 배지·이슈 목록에 보이게 한다(14.3). 런타임 동작은 바꾸지 않는다.
+
+### 14.6 확인 결과와 남은 질문
+1. (확정 2026-11-29) Start 는 도달 불가 경고에서 제외. 대신 "export 시 Start 연결 + 진입 = Start" 는 빌드 전 검사에서 보장한다(14.3 빌드 규칙).
+2. (확정 2026-11-29) 진입 노드를 지우면 Start 로 되돌린다.
+3. (확정 2026-11-29) Start 미연결은 경고로 표시한다.
+4. (확정 2026-11-29) 새 그래프 identifier 를 생성 메뉴에서 자동 지정한다(9.8-6). identifier 의 의미는 4.1·6.1·6.3 참고: 게임 코드가 그래프를 시작·조회할 때 쓰는 고유 정수 키.
+
+### 14.7 검증
+- 컴파일 에러 0.
+- 새 스모크 항목: 새 그래프에 Start(ID 1) 1개·진입 = Start·검증 오류 0 / 삭제·전체 선택 삭제·잘라내기·복제 후에도 Start 1개 / 생성 메뉴에 Start 없음 / Start 입력으로 연결 불가 / 복사 데이터에 Start 없음 / 진입 노드 삭제 시 Start 로 복귀 + Undo 로 원래 진입 복원 / 진입을 옮겨도 Start 에 경고 없음 / Export 결과에 Start 포함, `entryIndex` 가 Start / 런타임 Start → 다음 노드 진행, 첫 노드 Undo 1 은 Assert 로 거부.
+- 1~5단계 스모크 회귀.

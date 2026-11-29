@@ -229,9 +229,15 @@ public sealed class CommandGraphCanvas : VisualElement
             return;
         }
 
+        // Start 는 지울 수 없으므로(RemoveNodes 가 건너뜀) 선택에 있었다면 선택을 유지한다.
         List<int> ids = new List<int>(Selection.Ids);
+        bool keepStart = Selection.Contains(CommandGraph.START_NODE_ID);
         Selection.Clear();
         EditModel.RemoveNodes(ids);
+        if (keepStart)
+        {
+            Selection.Set(CommandGraph.START_NODE_ID);
+        }
     }
 
     /// <summary>복제(Ctrl+D)와 붙여넣기 위치를 정할 수 없을 때의 간격(그래프 좌표).</summary>
@@ -402,12 +408,15 @@ public sealed class CommandGraphCanvas : VisualElement
                 isEntry ? DropdownMenuAction.Status.Checked | DropdownMenuAction.Status.Disabled : DropdownMenuAction.Status.Normal);
             evt.menu.AppendAction("들어오는 연결 모두 해제", _ => EditModel.DisconnectInput(nodeId),
                 HasEdgeTo(nodeId) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+            // Start 는 복사·삭제 대상이 아니므로 개수에서 빼고, Start 만 선택했으면 비활성으로 둔다.
+            int editableCount = Selection.Count - (Selection.Contains(CommandGraph.START_NODE_ID) ? 1 : 0);
+            DropdownMenuAction.Status editableStatus = editableCount > 0 ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled;
             evt.menu.AppendSeparator();
-            evt.menu.AppendAction("복사", _ => CopySelection());
-            evt.menu.AppendAction("잘라내기", _ => CutSelection());
-            evt.menu.AppendAction("복제", _ => DuplicateSelection());
+            evt.menu.AppendAction("복사", _ => CopySelection(), editableStatus);
+            evt.menu.AppendAction("잘라내기", _ => CutSelection(), editableStatus);
+            evt.menu.AppendAction("복제", _ => DuplicateSelection(), editableStatus);
             evt.menu.AppendSeparator();
-            evt.menu.AppendAction(Selection.Count > 1 ? $"선택한 노드 {Selection.Count}개 삭제" : "삭제", _ => DeleteSelection());
+            evt.menu.AppendAction(editableCount > 1 ? $"선택한 노드 {editableCount}개 삭제" : "삭제", _ => DeleteSelection(), editableStatus);
             evt.menu.AppendAction("선택한 노드 보기", _ => FrameSelection());
             evt.StopPropagation();
             return;

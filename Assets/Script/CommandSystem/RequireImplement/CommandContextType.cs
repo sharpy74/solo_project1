@@ -8,4 +8,5 @@ public enum CommandContextType
     Parallel,
     Join,
     End,
+    Start,
 }

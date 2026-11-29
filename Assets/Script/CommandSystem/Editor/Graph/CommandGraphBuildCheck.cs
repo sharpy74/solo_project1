@@ -60,6 +60,16 @@ public sealed class CommandGraphBuildCheck : IPreprocessBuildWithReport
                 continue;
             }
 
+            // 릴리즈 규칙: 에디터에서는 디버깅용으로 진입을 옮기거나 Start 를 비워 둘 수 있지만, 빌드에는 진입 = Start + Start 연결만 허용한다.
+            if (graph.EntryNodeId != CommandGraph.START_NODE_ID)
+            {
+                problems.Add($"{path}: 진입 노드가 Start 가 아닙니다(현재 {graph.EntryNodeId}). 디버깅용 진입 지정을 Start 로 되돌리세요.");
+            }
+            else if (!HasStartConnection(graph))
+            {
+                problems.Add($"{path}: Start 가 연결되지 않았습니다.");
+            }
+
             if (graph.ExportTarget == null)
             {
                 problems.Add($"{path}: export 된 데이터가 없습니다.");
@@ -72,6 +82,20 @@ public sealed class CommandGraphBuildCheck : IPreprocessBuildWithReport
 
         CollectDataProblems(problems);
         return problems;
+    }
+
+    private static bool HasStartConnection(CommandGraph graph)
+    {
+        IReadOnlyList<CommandGraphEdge> edges = graph.Edges;
+        int edgeCount = edges.Count;
+        for (int i = 0; i < edgeCount; i++)
+        {
+            if (edges[i].FromNodeId == CommandGraph.START_NODE_ID)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void CollectDataProblems(List<string> problems)

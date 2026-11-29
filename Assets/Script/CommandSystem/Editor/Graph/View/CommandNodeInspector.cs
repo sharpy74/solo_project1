@@ -124,6 +124,13 @@ public sealed class CommandNodeInspector : VisualElement
 
         title.text = $"#{nodeId} {ObjectNames.NicifyVariableName(value.GetType().Name)}";
 
+        // Start 는 contextFlag(MoveNextImmediate·BlockBackspace)도 의미가 없으므로 필드를 표시하지 않는다.
+        if (CommandGraph.IsStartContext((CommandContext)value))
+        {
+            ShowMessage("그래프 시작 노드입니다. 편집할 값이 없으며 추가·삭제할 수 없습니다.");
+            return;
+        }
+
         SerializedProperty iterator = context.Copy();
         SerializedProperty end = context.GetEndProperty();
         bool enterChildren = true;

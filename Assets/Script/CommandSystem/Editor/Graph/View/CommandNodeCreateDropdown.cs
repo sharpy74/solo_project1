@@ -122,6 +122,13 @@ public sealed class CommandNodeCreateDropdown : AdvancedDropdown
 
             // 분류는 CommandContextType 으로 정하므로 인스턴스를 하나 만들어 읽는다(에디터에서 1회).
             CommandContext sample = (CommandContext)Activator.CreateInstance(type);
+
+            // Start 는 그래프 생성 시에만 만들어지므로 메뉴에 넣지 않는다.
+            if (CommandGraph.IsStartContext(sample))
+            {
+                continue;
+            }
+
             cachedEntries.Add(new Entry(type, ObjectNames.NicifyVariableName(type.Name), CommandNodeView.GetCategory(sample.CommandContextType)));
         }
 

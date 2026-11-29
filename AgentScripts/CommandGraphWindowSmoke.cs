@@ -74,7 +74,7 @@ public static class CommandGraphWindowSmoke
     }
 
     /// <summary>
-    /// 샘플: WaitEnterScene → Parallel(2) → Wait 1s / Wait 2s → Join(All) → SetVariable(count += 1)
+    /// 샘플: Start → WaitEnterScene → Parallel(2) → Wait 1s / Wait 2s → Join(All) → SetVariable(count += 1)
     ///       → Branch(count == 1) → True: SavePoint → End / False: End
     /// </summary>
     private static CommandGraph BuildSampleGraph()
@@ -108,7 +108,9 @@ public static class CommandGraphWindowSmoke
         int endTrue = graph.AddNode(new End(), new Vector2(1680, -90));
         int endFalse = graph.AddNode(new End(), new Vector2(1440, 90));
 
-        graph.EntryNodeId = enter;
+        // 진입은 기본값(Start) 그대로 둔다.
+        graph.FindNodeOrNull(CommandGraph.START_NODE_ID).Position = new Vector2(-240, 0);
+        graph.Connect(CommandGraph.START_NODE_ID, 0, enter);
         graph.Connect(enter, 0, parallel);
         graph.Connect(parallel, 0, wait1);
         graph.Connect(parallel, 1, wait2);

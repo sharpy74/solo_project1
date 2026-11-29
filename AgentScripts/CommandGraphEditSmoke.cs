@@ -190,13 +190,13 @@ public static class CommandGraphEditSmoke
         int wait = model.AddNode(typeof(WaitForSeconds), new Vector2(0, 0));
         int end = model.AddNode(typeof(End), new Vector2(300, 0));
         int parallel = model.AddNode(typeof(Parallel), new Vector2(300, 150));
-        Check("1-1 노드 추가 3개, ID 1·2·3", graph.Nodes.Count == 3 && wait == 1 && end == 2 && parallel == 3, Ids());
+        Check("1-1 노드 추가 3개(+Start), ID 2·3·4", graph.Nodes.Count == 4 && wait == 2 && end == 3 && parallel == 4, Ids());
         Check("1-2 뷰 반영", await WaitViewSynced());
 
         UndoStep();
-        Check("1-3 Undo: 마지막 노드만 제거", graph.Nodes.Count == 2 && graph.FindNodeIndex(parallel) < 0, Ids());
+        Check("1-3 Undo: 마지막 노드만 제거", graph.Nodes.Count == 3 && graph.FindNodeIndex(parallel) < 0, Ids());
         RedoStep();
-        Check("1-4 Redo: 같은 ID 로 복원", graph.Nodes.Count == 3 && graph.FindNodeIndex(parallel) == 2, Ids());
+        Check("1-4 Redo: 같은 ID 로 복원", graph.Nodes.Count == 4 && graph.FindNodeIndex(parallel) == 3, Ids());
         Check("1-5 Undo/Redo 후 뷰 반영", await WaitViewSynced());
 
         model.Connect(wait, 0, end);
@@ -206,11 +206,11 @@ public static class CommandGraphEditSmoke
         Check("1-7 Undo: 이전 연결 복원", graph.Edges.Count == 1 && HasEdge(wait, 0, end));
 
         int join = model.AddNodeConnected(typeof(Join), new Vector2(600, 150), parallel, 1, true);
-        Check("1-8 출력 포트에서 노드 생성 + 자동 연결", graph.Nodes.Count == 4 && HasEdge(parallel, 1, join));
+        Check("1-8 출력 포트에서 노드 생성 + 자동 연결", graph.Nodes.Count == 5 && HasEdge(parallel, 1, join));
         UndoStep();
-        Check("1-9 Undo 1단계로 노드·연결 함께 제거", graph.Nodes.Count == 3 && graph.Edges.Count == 1, $"nodes {graph.Nodes.Count}, edges {graph.Edges.Count}");
+        Check("1-9 Undo 1단계로 노드·연결 함께 제거", graph.Nodes.Count == 4 && graph.Edges.Count == 1, $"nodes {graph.Nodes.Count}, edges {graph.Edges.Count}");
         RedoStep();
-        Check("1-10 Redo 로 노드·연결 함께 복원", graph.Nodes.Count == 4 && HasEdge(parallel, 1, join));
+        Check("1-10 Redo 로 노드·연결 함께 복원", graph.Nodes.Count == 5 && HasEdge(parallel, 1, join));
 
         int before = model.AddNodeConnected(typeof(WaitForSeconds), new Vector2(150, 300), end, 0, false);
         Check("1-11 입력 포트에서 노드 생성 + 자동 연결(새 노드 출력 0 → 입력)", HasEdge(before, 0, end));

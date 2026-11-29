@@ -150,6 +150,20 @@ public static class CommandGraphValidator
             {
                 issues.Add(CommandGraphIssue.Error(node.Id, "다른 노드와 같은 명령 인스턴스를 공유합니다."));
             }
+
+            // Start 는 ID 1 로 정확히 1개. 편집기로는 어길 수 없고 YAML 직접 수정 등에서만 생긴다.
+            bool isStart = CommandGraph.IsStartContext(node.Context);
+            if (isStart != (node.Id == CommandGraph.START_NODE_ID))
+            {
+                issues.Add(CommandGraphIssue.Error(node.Id, isStart
+                    ? $"Start 노드의 ID 는 {CommandGraph.START_NODE_ID} 이어야 합니다(Start 는 그래프당 1개)."
+                    : $"ID {CommandGraph.START_NODE_ID} 은 Start 노드 전용입니다."));
+            }
+        }
+
+        if (!nodeById.TryGetValue(CommandGraph.START_NODE_ID, out CommandGraphNode startNode) || !CommandGraph.IsStartContext(startNode.Context))
+        {
+            issues.Add(CommandGraphIssue.Error(CommandGraph.NO_NODE, "Start 노드가 없습니다. 그래프를 새로 만드세요."));
         }
 
         IReadOnlyList<CommandGraphEdge> edges = graph.Edges;
@@ -158,9 +172,15 @@ public static class CommandGraphValidator
         for (int i = 0; i < edgeCount; i++)
         {
             CommandGraphEdge edge = edges[i];
-            if (!nodeById.TryGetValue(edge.FromNodeId, out CommandGraphNode from) || !nodeById.ContainsKey(edge.ToNodeId))
+            if (!nodeById.TryGetValue(edge.FromNodeId, out CommandGraphNode from) || !nodeById.TryGetValue(edge.ToNodeId, out CommandGraphNode to))
             {
                 issues.Add(CommandGraphIssue.Error(edge.FromNodeId, $"존재하지 않는 노드를 잇는 연결이 있습니다({edge.FromNodeId} → {edge.ToNodeId})."));
+                continue;
+            }
+
+            if (to.Context != null && !to.Context.HasInputPort)
+            {
+                issues.Add(CommandGraphIssue.Error(edge.ToNodeId, $"입력 포트가 없는 노드로 들어오는 연결이 있습니다({edge.FromNodeId} → {edge.ToNodeId})."));
                 continue;
             }
 
@@ -304,10 +324,18 @@ public static class CommandGraphValidator
         {
             CommandContext context = analysis.Context(i);
             int nodeId = analysis.NodeId(i);
+            bool isStart = CommandGraph.IsStartContext(context);
 
-            if (!analysis.reachable[i])
+            // 디버깅용으로 진입을 다른 노드로 옮기면 Start 는 도달 불가가 되지만, 지울 수 없어 고칠 방법이 없으므로 경고하지 않는다.
+            // 릴리즈 형태(진입 = Start)는 빌드 전 검사가 보장한다.
+            if (!analysis.reachable[i] && !isStart)
             {
                 issues.Add(CommandGraphIssue.Warning(nodeId, "진입 노드에서 도달할 수 없는 노드입니다."));
+            }
+
+            if (isStart && analysis.reachable[i] && analysis.outputs[i][0] == CommandGraphData.NO_TARGET)
+            {
+                issues.Add(CommandGraphIssue.Warning(nodeId, "Start 가 연결되지 않아 실행하면 바로 완료됩니다(시작 조건 Once 면 완료 기록이 남습니다)."));
             }
 
             if (context is SavePoint && analysis.inParallelRegion[i])

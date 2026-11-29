@@ -17,48 +17,52 @@ MonoBehaviour:
   resetFlag: 0
   entryNodeId: 1
   beginCondition:
-    rid: 1385323738872152139
+    rid: 1385323743775556171
   nodes:
   - id: 1
+    position: {x: -240, y: 0}
+    context:
+      rid: 1385323743775556172
+  - id: 2
     position: {x: 0, y: 0}
     context:
-      rid: 1385323738872152140
-  - id: 2
+      rid: 1385323743775556173
+  - id: 3
     position: {x: 240, y: 0}
     context:
-      rid: 1385323738872152141
-  - id: 3
+      rid: 1385323743775556174
+  - id: 4
     position: {x: 480, y: -90}
     context:
-      rid: 1385323738872152142
-  - id: 4
+      rid: 1385323743775556175
+  - id: 5
     position: {x: 480, y: 90}
     context:
-      rid: 1385323738872152143
-  - id: 5
+      rid: 1385323743775556176
+  - id: 6
     position: {x: 720, y: 0}
     context:
-      rid: 1385323738872152144
-  - id: 6
+      rid: 1385323743775556177
+  - id: 7
     position: {x: 960, y: 0}
     context:
-      rid: 1385323738872152145
-  - id: 7
+      rid: 1385323743775556178
+  - id: 8
     position: {x: 1200, y: 0}
     context:
-      rid: 1385323738872152146
-  - id: 8
+      rid: 1385323743775556179
+  - id: 9
     position: {x: 1440, y: -90}
     context:
-      rid: 1385323738872152147
-  - id: 9
+      rid: 1385323743775556180
+  - id: 10
     position: {x: 1680, y: -90}
     context:
-      rid: 1385323738872152148
-  - id: 10
+      rid: 1385323743775556181
+  - id: 11
     position: {x: 1440, y: 90}
     context:
-      rid: 1385323738872152149
+      rid: 1385323743775556182
   edges:
   - fromNodeId: 1
     fromPort: 0
@@ -66,15 +70,15 @@ MonoBehaviour:
   - fromNodeId: 2
     fromPort: 0
     toNodeId: 3
-  - fromNodeId: 2
-    fromPort: 1
-    toNodeId: 4
   - fromNodeId: 3
     fromPort: 0
+    toNodeId: 4
+  - fromNodeId: 3
+    fromPort: 1
     toNodeId: 5
   - fromNodeId: 4
     fromPort: 0
-    toNodeId: 5
+    toNodeId: 6
   - fromNodeId: 5
     fromPort: 0
     toNodeId: 6
@@ -87,16 +91,19 @@ MonoBehaviour:
   - fromNodeId: 8
     fromPort: 0
     toNodeId: 9
-  - fromNodeId: 7
-    fromPort: 1
+  - fromNodeId: 9
+    fromPort: 0
     toNodeId: 10
+  - fromNodeId: 8
+    fromPort: 1
+    toNodeId: 11
   variables:
   - name: count
     type: 1
     boolValue: 0
     intValue: 0
     floatValue: 0
-  nextNodeId: 11
+  nextNodeId: 12
   version: 1
   exportTarget: {fileID: 0}
   autoExportOnSave: 0
@@ -104,34 +111,38 @@ MonoBehaviour:
   references:
     version: 2
     RefIds:
-    - rid: 1385323738872152139
+    - rid: 1385323743775556171
       type: {class: OnceBeginCondition, ns: , asm: Assembly-CSharp}
       data: 
-    - rid: 1385323738872152140
+    - rid: 1385323743775556172
+      type: {class: Start, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+    - rid: 1385323743775556173
       type: {class: WaitEnterScene, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
-    - rid: 1385323738872152141
+    - rid: 1385323743775556174
       type: {class: Parallel, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
         flowCount: 2
-    - rid: 1385323738872152142
+    - rid: 1385323743775556175
       type: {class: WaitForSeconds, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
         second: 1
-    - rid: 1385323738872152143
+    - rid: 1385323743775556176
       type: {class: WaitForSeconds, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
         second: 2
-    - rid: 1385323738872152144
+    - rid: 1385323743775556177
       type: {class: Join, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
         mode: 0
-    - rid: 1385323738872152145
+    - rid: 1385323743775556178
       type: {class: SetVariable, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
@@ -143,26 +154,26 @@ MonoBehaviour:
         boolValue: 0
         intValue: 1
         floatValue: 0
-    - rid: 1385323738872152146
+    - rid: 1385323743775556179
       type: {class: Branch, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
         condition:
-          rid: 1385323738872152150
-    - rid: 1385323738872152147
+          rid: 1385323743775556183
+    - rid: 1385323743775556180
       type: {class: SavePoint, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
         waitSceneOnResume: 1
-    - rid: 1385323738872152148
+    - rid: 1385323743775556181
       type: {class: End, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
-    - rid: 1385323738872152149
+    - rid: 1385323743775556182
       type: {class: End, ns: , asm: Assembly-CSharp}
       data:
         contextFlag: 0
-    - rid: 1385323738872152150
+    - rid: 1385323743775556183
       type: {class: VariableCondition, ns: , asm: Assembly-CSharp}
       data:
         variable:

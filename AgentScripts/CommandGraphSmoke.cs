@@ -332,6 +332,40 @@ public static class CommandGraphSmoke
             Check("5-1. Parallel 경계 Undo 는 Assert, 흐름은 현재 노드 유지", asserted && stillRunning, string.Join(" / ", CAPTURED));
         }
 
+        // 5-2. Start 노드(7단계): 바로 다음 노드로 진행, 이력에 남지 않아 첫 노드의 Undo 는 Assert. 미연결 Start 는 즉시 완료.
+        {
+            G g = new G();
+            int start = g.Add(new Start());
+            int log = g.Add(Log("s1"));
+            g.Chain(start, log, g.Add(new End()));
+            Register(g.Build(90006, CommandProgressPolicy.AlwaysFromStart, entry: start));
+
+            Reset();
+            CommandSystem.CreateNewCommandBehaviour(90006);
+            Check("5-2. Start → 다음 노드 진행, 동기 완료", Logs() == "s1" && CommandSystem.ActiveRunnerCount == baseRunners, Logs());
+
+            G u = new G();
+            int uStart = u.Add(new Start());
+            u.Chain(uStart, u.Add(new SmokeUndo { count = 1 }), u.Add(Log("s-end")));
+            Register(u.Build(90007, CommandProgressPolicy.AlwaysFromStart, entry: uStart));
+
+            Reset();
+            SmokeUndo.remaining = 1;
+            CommandSystem.CreateNewCommandBehaviour(90007);
+            bool asserted = CAPTURED.Any(m => m.StartsWith("Assert") && m.Contains("Undo 범위"));
+            bool stillRunning = CommandSystem.ActiveRunnerCount == baseRunners + 1;
+            SimulateSceneRestart();
+            Check("5-3. Start 다음 첫 노드의 Undo(1) 는 Assert(Start 로 돌아가지 않음)", asserted && stillRunning && !Logs().Contains("s-end"), $"{Logs()} / {string.Join(" / ", CAPTURED)}");
+
+            G e = new G();
+            e.Add(new Start());
+            Register(e.Build(90008, CommandProgressPolicy.AlwaysFromStart));
+
+            Reset();
+            bool begun = CommandSystem.CreateNewCommandBehaviour(90008);
+            Check("5-4. 미연결 Start 는 즉시 완료", begun && CommandSystem.ActiveRunnerCount == baseRunners);
+        }
+
         // 6. SavePoint / ResumeFromSavePoint / ResetProgress / exportVersion / JSON 파손
         {
             const int ID = 90010;

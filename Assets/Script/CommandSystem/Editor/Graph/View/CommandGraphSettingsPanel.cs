@@ -22,7 +22,7 @@ public sealed class CommandGraphSettingsPanel : VisualElement
 
         VisualElement basic = AddSection("그래프");
         basic.Add(CreateField("identifier", "식별자", "런타임에서 그래프를 찾는 키. 데이터 identifier 중복은 로드·빌드 전 검사에서 검출한다."));
-        basic.Add(CreateField("entryNodeId", "진입 노드 ID", "흐름이 시작되는 노드 ID. 0 은 없음. 노드 우클릭 메뉴 '진입 노드로 지정' 으로도 바꿀 수 있다."));
+        basic.Add(CreateField("entryNodeId", "진입 노드 ID", "흐름이 시작되는 노드 ID. 기본은 Start(1). 디버깅용으로 노드 우클릭 메뉴 '진입 노드로 지정' 으로 바꿀 수 있지만 빌드 전 검사는 Start 만 허용한다."));
 
         VisualElement progress = AddSection("진행");
         progress.Add(CreateField("progressPolicy", "진행 정책", "AlwaysFromStart: 항상 처음부터 / ResumeFromSavePoint: 마지막 SavePoint 부터 재개"));

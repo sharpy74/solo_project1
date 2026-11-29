@@ -40,6 +40,9 @@ public sealed class CommandNodeView : VisualElement
 
     public int NodeId { get; }
     public CommandPortView InputPort { get; }
+
+    /// <summary>입력 연결을 받을 수 있는지. false 면 <see cref="InputPort"/> 는 숨겨져 있다.</summary>
+    public bool HasInputPort { get; }
     public int OutputPortCount => outputPorts.Length;
     public bool IsMissing { get; }
     public bool HasError => errorCount > 0;
@@ -101,8 +104,14 @@ public sealed class CommandNodeView : VisualElement
         outputs.AddToClassList(USS_OUTPUTS);
         ports.Add(outputs);
 
+        // 입력이 없는 노드(Start)도 포트 객체는 만들어 두고 숨긴다(연결선 계산 등에서 null 분기를 늘리지 않기 위해).
         InputPort = new CommandPortView(this, CommandPortDirection.Input, 0, "In");
         inputs.Add(InputPort);
+        HasInputPort = IsMissing || context.HasInputPort;
+        if (!HasInputPort)
+        {
+            InputPort.style.display = DisplayStyle.None;
+        }
 
         // 타입이 없는(Missing) 노드는 출력 포트 수를 알 수 없으므로 출력 포트를 만들지 않는다.
         int portCount = IsMissing ? 0 : context.OutputPortCount;
@@ -219,6 +228,7 @@ public sealed class CommandNodeView : VisualElement
             case CommandContextType.Parallel:
             case CommandContextType.Join:
             case CommandContextType.End:
+            case CommandContextType.Start:
                 return CommandNodeCategory.Flow;
 
             case CommandContextType.SavePoint:

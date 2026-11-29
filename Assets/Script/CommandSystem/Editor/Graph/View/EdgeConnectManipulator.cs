@@ -144,8 +144,8 @@ public sealed class EdgeConnectManipulator : PointerManipulator
 
         if (fromOutput)
         {
-            // 입력 포트는 노드당 1개이므로 노드 본체에 놓아도 입력으로 연결한다.
-            if (targetPort == null || targetPort.Direction == CommandPortDirection.Input)
+            // 입력 포트는 노드당 1개이므로 노드 본체에 놓아도 입력으로 연결한다. 입력이 없는 노드(Start)는 무시한다.
+            if (targetNode.HasInputPort && (targetPort == null || targetPort.Direction == CommandPortDirection.Input))
             {
                 model.Connect(sourceNodeId, sourcePortIndex, targetNode.NodeId);
             }
