@@ -1,6 +1,6 @@
 # CommandSystem 그래프 노드 에디터 설계 (UI Toolkit 직접 구현 + 분기·병렬 런타임)
 
-> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **5단계(복사/붙여넣기·스타일·디버그) 구현 완료, 6단계 대기(사용자 확인 후)** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
+> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **1~6단계 전체 구현 완료(2026-11-29)** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
 1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
@@ -21,29 +21,29 @@
 | 3. 에디터 골격 | 완료 (2026-11-29) | 스모크 Run 17/17, RunIssues 5/5(`AgentScripts/CommandGraphWindowSmoke.cs`), 2단계 Edit 스모크 22/22 회귀 통과. 결정 9.4 |
 | 4. 편집 기능 | 완료 (2026-11-29) | 스모크 57/57(`AgentScripts/CommandGraphEditSmoke.cs`), 3단계 스모크 Run·RunIssues, 2단계 Edit 22/22 회귀 통과. 결정 9.5 |
 | 5. 복사/붙여넣기·스타일·디버그 | 완료 (2026-11-29) | 스모크 Edit 29/29 · Play 9/9(`AgentScripts/CommandGraphPolishSmoke.cs`), 4·3·2·1단계 스모크 회귀 통과. 결정 9.6 |
-| 6. 기존 클래스·에셋 제거 | 대기 | 사용자 확인 후 |
+| 6. 기존 클래스·에셋 제거 | 완료 (2026-11-29) | 사용자 확인 후 삭제. 컴파일 에러 0, 5·4·3·2·1단계 스모크 회귀 통과. 결정 9.7 |
 
 ## 1. 배경 (Context)
 - 현재 구조: `CommandContextContainer`(SO) → `CommandContextNode`(SO) → `[SerializeReference] List<CommandContext>`.
   노드 SO 마다 기본 인스펙터 리스트로 명령을 추가/제거해야 해서 편집이 불편하다.
 - 목표: 블루프린트처럼 그래프로 편집하고, 분기·병렬 흐름까지 표현한다.
-- 기존 에셋(`Assets/ScriptableObects/CommandSystem/CommandContextContainer.asset`, `CommandContextNode.asset`)은 리스트가 비어 있어 데이터 마이그레이션이 필요 없다. 폴더 이름 철자가 `ScriptableObects` 임에 주의한다.
+- 기존 에셋(`Assets/ScriptableObects/CommandSystem/CommandContextContainer.asset`, `CommandContextNode.asset`)은 리스트가 비어 있어 데이터 마이그레이션이 필요 없었다. 6단계에서 삭제했다. 폴더 이름 철자가 `ScriptableObects` 임에 주의한다.
 - CommandSystem 은 `Assembly-CSharp` 에 속한다(asmdef 없음). `Editor/` 하위 폴더는 `Assembly-CSharp-Editor` 이다.
 
 ### 1.1 기존 파일별 처리 계획 (`Assets/Script/CommandSystem/` 기준)
 | 파일 | 처리 |
 |---|---|
 | `CommandContext.cs` | 수정: 데이터 전용, `CommandExecution` 기반 시그니처(5.1) |
-| `CommandContextNode.cs` | 1단계에서 실행 메서드 제거(직렬화 필드만 유지, 9.2-1), 6단계에서 삭제(그래프 노드로 대체) |
-| `CommandContextContainer.cs` | 1단계에서 실행 메서드 제거(직렬화 필드만 유지, 9.2-1, 파일 인코딩 CP949 → UTF-8), 6단계에서 삭제(`CommandGraph` / `CommandGraphData` 로 대체) |
-| `BeginCommandCondition.cs` | 수정: `IsBeginAble(CommandGraphData)` (6.3) |
+| `CommandContextNode.cs` | 1단계에서 실행 메서드 제거(직렬화 필드만 유지, 9.2-1), **6단계에서 삭제**(그래프 노드로 대체) |
+| `CommandContextContainer.cs` | 1단계에서 실행 메서드 제거(직렬화 필드만 유지, 9.2-1, 파일 인코딩 CP949 → UTF-8), **6단계에서 삭제**(`CommandGraph` / `CommandGraphData` 로 대체) |
+| `BeginCommandCondition.cs` | 수정: `IsBeginAble(CommandGraphData)` (6.3). 6단계: 미사용 `BeginCommandConditionType` enum 삭제 |
 | `CommandSystem.cs` | 수정: 레지스트리, 로드, runner 관리, `WaitForSeconds` 콜백 시그니처, `OnEnterScene` / `OnExitScene` / `NotifySceneStarted` / `ResetProgress` |
 | `Command/WaitForSeconds.cs` | 수정: 새 시그니처, 이름 유지 |
-| `RequireImplement/CommandContextType.cs` | 수정: 신규 enum 값(5.3) |
+| `RequireImplement/CommandContextType.cs` | 수정: 신규 enum 값(5.3). 6단계: 미사용 `CommandContextGroupType` enum 삭제 |
 | `RequireImplement/CommandResetFlag.cs` | 수정: `None` 만 남김(6.1) |
 | `RequireImplement/CommandContextFlag.cs` | 유지 |
 | `RequireImplement/CommandSystem.Impl.cs` | 수정: 일시정지를 `TimeManager` 로(6.2) |
-| `Editor/CommandContextContainerEditor(.Impl).cs` | 3단계: Container 에는 연결된 그래프가 없어 "그래프 열기" 대신 **안내 문구만 표시**하는 인스펙터로 교체, 미사용 `.Impl.cs` 삭제(9.4-2). 6단계에서 클래스와 함께 삭제 |
+| `Editor/CommandContextContainerEditor(.Impl).cs`, `Editor/CommandContextNodeEditor.cs` | 3단계: Container 인스펙터를 안내 문구만 표시하도록 교체, 미사용 `.Impl.cs` 삭제(9.4-2). **6단계에서 두 인스펙터 모두 삭제** |
 | 범위 밖 수정(승인됨) | `Assets/Script/Scene/SceneInstance.cs` (6장 `SceneInstance` 수정 사항) |
 | 범위 밖 수정(승인됨, 1단계 중 추가) | `Assets/Script/Manager/GameManager.cs` (`LoadScene` 추가), `Assets/Script/Scene/Title.cs` (`GameManager.LoadScene` 사용) — 9.2-4 |
 | 2단계 신규 파일 (`Editor/Graph/`) | `Data/`(`CommandGraph`, `CommandGraphNode`, `CommandGraphEdge`, `CommandGraphVariable`), `CommandGraphAnalysis`(구조 분석·짝 추론, 검증기·Exporter 공용), `CommandGraphValidator`(+ `CommandGraphIssue`, `CommandGraphValidationResult`), `CommandGraphExporter`, `CommandGraphSaveHook`, `CommandGraphBuildCheck`, `CommandGraphEditor`(임시 인스펙터). 런타임 수정: `Branch.Condition` getter |
@@ -296,8 +296,8 @@
     - 현재 Enter Play Mode Options 는 꺼져 있다(`ProjectSettings/EditorSettings.asset`, `m_EnterPlayModeOptionsEnabled: 0`). 따라서 Play Mode 진입 시 도메인 리로드로 정적 상태가 초기화된다.
     - 이 옵션을 켜면 도메인 리로드가 생략된다. 그때는 `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]` 로 `CommandSystem` 정적 컬렉션과 runner 레지스트리를 비우는 처리가 필요하다.
   - 진행 정책(6.1) 처리를 위해 활성 runner 레지스트리를 둔다.
-- 기존 `CommandContextNode` SO 는 제거한다(그래프 노드로 대체).
-- `CommandContextContainer` 는 편집용 `CommandGraph` 와 런타임용 `CommandGraphData` 로 나뉘어 대체된다.
+- 기존 `CommandContextNode` SO 는 6단계에서 삭제했다(그래프 노드로 대체).
+- `CommandContextContainer` 는 편집용 `CommandGraph` 와 런타임용 `CommandGraphData` 로 나뉘어 대체되었고 6단계에서 삭제했다.
 - **`SceneInstance` 수정 사항** (9장 답변 8 승인, CommandSystem 범위 밖 파일)
   - `PreLoad`: `CommandSystem.OnEnterScene(this)`
   - `SetPreLoadState`: `OnStart()` 후 `IsStarted = true` + `CommandSystem.NotifySceneStarted()`
@@ -327,7 +327,7 @@
 | `CommandGraph.uss` | 스타일 |
 
 - 뷰·창 클래스(3단계 이후)는 `Editor/Graph/View/` 에 둔다(9.4-1). `CommandGraphEditor` 인스펙터는 요약·export 상태·"그래프 열기" 버튼만 둔다.
-- 기존 `CommandContextContainerEditor.cs` 는 안내 문구만 표시하는 인스펙터로 교체했다(9.4-2).
+- 기존 `CommandContextContainerEditor.cs` 는 3단계에서 안내 문구만 표시하는 인스펙터로 교체했고(9.4-2), 6단계에서 `CommandContextNodeEditor.cs` 와 함께 삭제했다.
 - 공용 헬퍼 `Assets/Script/Editor/EditorUtility.cs` 의 `DrawScriptHeader` / `DrawProperty` 를 재사용한다.
 - **이름 충돌 주의**
   - 프로젝트의 전역 `EditorUtility` 정적 클래스가 에디터 어셈블리 전체에서 `UnityEditor.EditorUtility` 를 가린다.
@@ -441,6 +441,13 @@
 | 5 | (구현 세부, 보고) 붙여넣기 규칙 | 상대 위치 유지, 붙여넣기는 포인터 위치(복사 범위 왼쪽 위 기준), 복제(Ctrl+D)는 +30 이고 클립보드를 바꾸지 않음. 진입 노드 지정은 복사 안 함. 타입을 찾을 수 없는 명령은 건너뜀. 다른 그래프로 붙여넣은 변수 참조는 그 그래프의 선언 기준으로 검증기가 판정 | `CommandGraphCanvas`, `CommandGraphEditModel.PasteNodes` |
 | 6 | (구현 세부, 보고) 스타일 | 선택 노드에 붙은 연결 강조(색·두께 1.4배), 헤더 배지(오류 n / 경고 n / 실행 중), 노드 호버, 상태 테두리 우선순위: 실행 중 > 선택 > 오류 > 경고 > 진입 | `CommandGraph.uss` |
 
+### 9.7 6단계 결정 사항 (2026-11-29)
+| # | 질문 / 사안 | 결정 | 반영 위치 |
+|---|---|---|---|
+| 1 | 삭제 대상 | `CommandContextNode.cs`, `CommandContextContainer.cs`, `Editor/CommandContextNodeEditor.cs`, `Editor/CommandContextContainerEditor.cs`, 빈 에셋 `CommandContextContainer.asset` · `CommandContextNode.asset`(각 `.meta` 포함) 모두 삭제. 사전 조사: 코드 참조는 서로의 인스펙터뿐, 에셋 GUID 는 씬·프리팹·에셋·Addressables 어디에도 없음 | 1.1 |
+| 2 | 삭제 후 미사용 enum | 둘 다 삭제: `BeginCommandConditionType`(구 Node 전용), `CommandContextGroupType`(이미 미사용) | 1.1 |
+| 3 | 범위 밖 `CLAUDE.md` | CommandSystem 설명 중 "CommandContextContainer 커스텀 인스펙터" 문장만 "CommandGraph 그래프 에디터(`CommandSystem/Editor/Graph`, 설계는 이 문서)" 로 갱신(사용자 승인) | CLAUDE.md |
+
 #### 5단계 API 요약 (6단계 참고)
 - `CommandGraphClipboard`: `Serialize` / `TryDeserialize` / `Copy` / `CanPaste` / `CanDeserialize`, `PREFIX`. `CommandGraphEditModel.PasteNodes(entries, edges, offset)` → 새 ID 목록.
 - `CommandGraphCanvas`: `CopySelection` / `CutSelection` / `PasteAt(panelPos)` / `DuplicateSelection`, `ApplyRunningCounts`. 공용 명령 Copy/Cut/Paste/Duplicate 처리.
@@ -486,7 +493,7 @@
 3. 에디터 골격: 창, 캔버스, 줌/팬, 그리드, 노드 표시(읽기 전용), 설정 패널
 4. 편집: 노드 생성/이동/삭제, 포트 연결, 사각 선택, 인스펙터, 타입 선택 드로어, Undo/Redo
 5. 복사/붙여넣기, 스타일, (선택) Play Mode 디버그 하이라이트
-6. 기존 `CommandContextNode` / `CommandContextContainer` / 빈 에셋 2개 제거(확인 후)
+6. 기존 `CommandContextNode` / `CommandContextContainer` / 빈 에셋 2개 제거(확인 후) — 완료
 
 각 단계가 끝날 때마다 unity-pipeline 으로 컴파일하고 콘솔 에러 0 을 확인한다.
 
@@ -502,7 +509,7 @@
   - ~~`CommandSystem.DelayedInvoke` 가 `WaitForSecondsRealtime` 를 풀에 반환하지 않는다.~~ → 1단계에서 `WaitForSeconds` 재작성 시 함께 수정.
   - `WaitForSeconds` 명령 클래스명이 `UnityEngine.WaitForSeconds` 를 가린다.
   - ~~`WaitEnterScene` 에 대응 클래스가 없다.~~ → 1단계에서 구현.
-  - `CommandContextContainer.asset` 에 구버전 `beginCondition` 필드가 잔존한다.
+  - ~~`CommandContextContainer.asset` 에 구버전 `beginCondition` 필드가 잔존한다.~~ → 6단계에서 에셋 삭제.
   - ~~`CommandSystem.OnEnterScene` 을 호출하는 곳이 없다.~~ → 1단계에서 `SceneInstance.PreLoad` 에 연결.
   - `CommandSystem.RegisterDelayedPause` 가 같은 identifier 로 두 번 호출되면 `Dictionary.Add` 에서 `ArgumentException` 이 난다.
   - ~~`CommandSystem.cs` 의 `using` 중복, 미사용 `using UnityEngine.Identifiers`~~ → 1단계에서 정리.
@@ -564,6 +571,7 @@
 | 2026-11-29 | 3단계: `View/` 폴더, 구 Container 인스펙터는 안내만, 샘플 그래프 커밋 + `excludeFromBuildCheck`, 시작 조건 타입 선택은 4단계 | 9.4-1~5 |
 | 2026-11-29 | 4단계: 타입 선택은 표식 속성(`ManagedReferenceType`) 방식, 범위 밖 포트 연결은 자동 정리(별도 Undo, Undo 중에는 정리 안 함) | 9.5-1~3 |
 | 2026-11-29 | 5단계: 시스템 클립보드, 깨진 클립보드 JSON 은 처리하지 않음(기존 데이터 유지·예외 로그), 값 필드는 `VariableTypeField` 표식, 디버그 하이라이트 포함 | 9.6-1~3 |
+| 2026-11-29 | 6단계: 구 Node/Container 클래스·인스펙터·빈 에셋 삭제, 미사용 enum 2개 삭제, CLAUDE.md CommandSystem 설명 1문장 갱신 | 9.7-1~3 |
 
 ### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
 - 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.

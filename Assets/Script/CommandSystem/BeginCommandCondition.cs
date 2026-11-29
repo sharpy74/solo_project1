@@ -1,11 +1,5 @@
 using System;
 
-public enum BeginCommandConditionType
-{
-    None,
-    Once,
-}
-
 /// <summary>
 /// 그래프 시작 가능 여부 조건. 그래프에 지정하지 않으면(null) 항상 시작할 수 있다.
 /// </summary>

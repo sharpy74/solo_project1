@@ -47,7 +47,7 @@ Third-party art and demo content is under `Assets/ExternalAssets/` and `Assets/V
 ### Other systems
 - `Addressable/`: `AddressableBundleLoader` (load/instantiate/release by name or label) and `AddressableBundleDownloader` (remote download, last tested against S3 and unchanged since; current testing is mostly local).
 - `Utilites/Tables/`: XML tables in `Assets/Tables/` (template: `Template.xml`) are converted to binary in `Resources/Tables`. A new table type needs a `TableType` enum entry, a `TRFoundation` subclass and a case in `TableFactory`.
-- `CommandSystem/`: a partial static class. Project-specific pieces go in `RequireImplement/`, and it has a custom inspector for `CommandContextContainer`. It switches between UniTask and coroutine code paths on `ENABLE_UNITASK`, which is **not** defined in this project, so the coroutine path is the one that compiles.
+- `CommandSystem/`: a partial static class. Project-specific pieces go in `RequireImplement/`, and commands are authored in the `CommandGraph` graph editor (`CommandSystem/Editor/Graph`, design in `CommandGraph_Design.md`). It switches between UniTask and coroutine code paths on `ENABLE_UNITASK`, which is **not** defined in this project, so the coroutine path is the one that compiles.
 - `UserController/`: virtual joystick and action buttons for mobile input. The camera follows the player through `ObjectFollower`, set up in `Battle.OnStart`.
 
 ## Rules

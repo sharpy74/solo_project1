@@ -1,8 +1,3 @@
-public enum CommandContextGroupType
-{
-    Common,
-}
-
 public enum CommandContextType
 {
     WaitEnterScene,
