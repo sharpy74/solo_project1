@@ -1,0 +1,170 @@
+using System.Text;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+/// <summary>
+/// 그래프 노드 하나의 뷰. 상태를 보유하지 않고 <see cref="CommandGraphNode"/> 로부터 만들어진다(데이터 변경 시 전체 재구성).
+/// 제목, 입력 포트 1개, 출력 포트 N개와 진입·오류·경고·Missing·선택 표시를 담당한다.
+/// </summary>
+public sealed class CommandNodeView : VisualElement
+{
+    public const string USS_CLASS = "command-node";
+    public const string USS_HEADER = USS_CLASS + "__header";
+    public const string USS_TITLE = USS_CLASS + "__title";
+    public const string USS_ID = USS_CLASS + "__id";
+    public const string USS_PORTS = USS_CLASS + "__ports";
+    public const string USS_INPUTS = USS_CLASS + "__inputs";
+    public const string USS_OUTPUTS = USS_CLASS + "__outputs";
+    public const string USS_ENTRY = USS_CLASS + "--entry";
+    public const string USS_MISSING = USS_CLASS + "--missing";
+    public const string USS_ERROR = USS_CLASS + "--error";
+    public const string USS_WARNING = USS_CLASS + "--warning";
+    public const string USS_SELECTED = USS_CLASS + "--selected";
+    public const string USS_CATEGORY_COMMAND = USS_CLASS + "--command";
+    public const string USS_CATEGORY_FLOW = USS_CLASS + "--flow";
+    public const string USS_CATEGORY_DATA = USS_CLASS + "--data";
+
+    private readonly CommandPortView[] outputPorts;
+    private readonly StringBuilder issueText = new StringBuilder(64);
+    private int errorCount;
+    private int warningCount;
+
+    public int NodeId { get; }
+    public CommandPortView InputPort { get; }
+    public int OutputPortCount => outputPorts.Length;
+    public bool IsMissing { get; }
+    public bool HasError => errorCount > 0;
+    public bool HasWarning => warningCount > 0;
+    public bool IsSelected { get; private set; }
+
+    public CommandNodeView(CommandGraphNode node, bool isEntry)
+    {
+        Debug.Assert(node != null);
+
+        NodeId = node.Id;
+        CommandContext context = node.Context;
+        IsMissing = context == null;
+
+        AddToClassList(USS_CLASS);
+        AddToClassList(GetCategoryClass(context));
+        EnableInClassList(USS_ENTRY, isEntry);
+        EnableInClassList(USS_MISSING, IsMissing);
+
+        style.left = node.Position.x;
+        style.top = node.Position.y;
+
+        VisualElement header = new VisualElement();
+        header.AddToClassList(USS_HEADER);
+        Add(header);
+
+        Label title = new Label(GetTitle(context, isEntry));
+        title.AddToClassList(USS_TITLE);
+        header.Add(title);
+
+        Label idLabel = new Label("#" + node.Id.ToString());
+        idLabel.AddToClassList(USS_ID);
+        header.Add(idLabel);
+
+        VisualElement ports = new VisualElement();
+        ports.AddToClassList(USS_PORTS);
+        Add(ports);
+
+        VisualElement inputs = new VisualElement();
+        inputs.AddToClassList(USS_INPUTS);
+        ports.Add(inputs);
+
+        VisualElement outputs = new VisualElement();
+        outputs.AddToClassList(USS_OUTPUTS);
+        ports.Add(outputs);
+
+        InputPort = new CommandPortView(this, CommandPortDirection.Input, 0, "In");
+        inputs.Add(InputPort);
+
+        // 타입이 없는(Missing) 노드는 출력 포트 수를 알 수 없으므로 출력 포트를 만들지 않는다.
+        int portCount = IsMissing ? 0 : context.OutputPortCount;
+        outputPorts = new CommandPortView[portCount];
+        for (int i = 0; i < portCount; i++)
+        {
+            CommandPortView port = new CommandPortView(this, CommandPortDirection.Output, i, context.GetOutputPortName(i));
+            outputPorts[i] = port;
+            outputs.Add(port);
+        }
+    }
+
+    /// <summary>범위 밖 포트(Missing 노드 또는 포트 수가 줄어든 노드)는 null.</summary>
+    public CommandPortView GetOutputPortOrNull(int port)
+    {
+        return port >= 0 && port < outputPorts.Length ? outputPorts[port] : null;
+    }
+
+    public void SetSelected(bool selected)
+    {
+        IsSelected = selected;
+        EnableInClassList(USS_SELECTED, selected);
+    }
+
+    public void ClearIssues()
+    {
+        errorCount = 0;
+        warningCount = 0;
+        issueText.Clear();
+        UpdateIssueDisplay();
+    }
+
+    public void AddIssue(in CommandGraphIssue issue)
+    {
+        if (issue.severity == CommandGraphIssueSeverity.Error)
+        {
+            errorCount++;
+        }
+        else
+        {
+            warningCount++;
+        }
+
+        if (issueText.Length > 0)
+        {
+            issueText.Append('\n');
+        }
+        issueText.Append(issue.severity == CommandGraphIssueSeverity.Error ? "[오류] " : "[경고] ").Append(issue.message);
+        UpdateIssueDisplay();
+    }
+
+    private void UpdateIssueDisplay()
+    {
+        EnableInClassList(USS_ERROR, errorCount > 0);
+        EnableInClassList(USS_WARNING, errorCount == 0 && warningCount > 0);
+        tooltip = issueText.ToString();
+    }
+
+    private static string GetTitle(CommandContext context, bool isEntry)
+    {
+        string title = context == null ? "Missing (타입 누락)" : ObjectNames.NicifyVariableName(context.GetType().Name);
+        return isEntry ? "▶ " + title : title;
+    }
+
+    private static string GetCategoryClass(CommandContext context)
+    {
+        if (context == null)
+        {
+            return USS_CATEGORY_COMMAND;
+        }
+
+        switch (context.CommandContextType)
+        {
+            case CommandContextType.Branch:
+            case CommandContextType.Parallel:
+            case CommandContextType.Join:
+            case CommandContextType.End:
+                return USS_CATEGORY_FLOW;
+
+            case CommandContextType.SavePoint:
+            case CommandContextType.SetVariable:
+                return USS_CATEGORY_DATA;
+
+            default:
+                return USS_CATEGORY_COMMAND;
+        }
+    }
+}

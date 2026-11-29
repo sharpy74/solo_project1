@@ -47,6 +47,11 @@ public sealed class CommandGraphBuildCheck : IPreprocessBuildWithReport
         for (int i = 0; i < graphCount; i++)
         {
             CommandGraph graph = graphs[i];
+            if (graph.ExcludeFromBuildCheck)
+            {
+                continue;
+            }
+
             string path = AssetDatabase.GetAssetPath(graph);
 
             if (!CommandGraphExporter.TryComputeHash(graph, out string hash, out CommandGraphValidationResult result))

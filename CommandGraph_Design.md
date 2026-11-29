@@ -1,6 +1,6 @@
 # CommandSystem 그래프 노드 에디터 설계 (UI Toolkit 직접 구현 + 분기·병렬 런타임)
 
-> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **2단계(편집용 데이터와 Export) 구현 완료, 3단계 대기** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
+> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **3단계(에디터 골격) 구현 완료, 4단계 대기** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
 1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
@@ -18,7 +18,7 @@
 |---|---|---|
 | 1. 런타임 | 완료 (2026-11-28) | 스모크 20/20 통과(`AgentScripts/CommandGraphSmoke.cs`). 범위 추가: `GameManager.LoadScene` (9.2-4) |
 | 2. 편집용 데이터와 Export | 완료 (2026-11-29) | 스모크 Edit 22/22, Play 2/2(`AgentScripts/CommandGraphExportSmoke.cs`), 1단계 스모크 회귀 통과. 결정 9.3 |
-| 3. 에디터 골격 | 대기 | |
+| 3. 에디터 골격 | 완료 (2026-11-29) | 스모크 Run 17/17, RunIssues 5/5(`AgentScripts/CommandGraphWindowSmoke.cs`), 2단계 Edit 스모크 22/22 회귀 통과. 결정 9.4 |
 | 4. 편집 기능 | 대기 | |
 | 5. 복사/붙여넣기·스타일·디버그 | 대기 | |
 | 6. 기존 클래스·에셋 제거 | 대기 | 사용자 확인 후 |
@@ -43,10 +43,11 @@
 | `RequireImplement/CommandResetFlag.cs` | 수정: `None` 만 남김(6.1) |
 | `RequireImplement/CommandContextFlag.cs` | 유지 |
 | `RequireImplement/CommandSystem.Impl.cs` | 수정: 일시정지를 `TimeManager` 로(6.2) |
-| `Editor/CommandContextContainerEditor(.Impl).cs` | 2~3단계에서 그래프 열기 인스펙터로 교체, 6단계에서 정리 |
+| `Editor/CommandContextContainerEditor(.Impl).cs` | 3단계: Container 에는 연결된 그래프가 없어 "그래프 열기" 대신 **안내 문구만 표시**하는 인스펙터로 교체, 미사용 `.Impl.cs` 삭제(9.4-2). 6단계에서 클래스와 함께 삭제 |
 | 범위 밖 수정(승인됨) | `Assets/Script/Scene/SceneInstance.cs` (6장 `SceneInstance` 수정 사항) |
 | 범위 밖 수정(승인됨, 1단계 중 추가) | `Assets/Script/Manager/GameManager.cs` (`LoadScene` 추가), `Assets/Script/Scene/Title.cs` (`GameManager.LoadScene` 사용) — 9.2-4 |
 | 2단계 신규 파일 (`Editor/Graph/`) | `Data/`(`CommandGraph`, `CommandGraphNode`, `CommandGraphEdge`, `CommandGraphVariable`), `CommandGraphAnalysis`(구조 분석·짝 추론, 검증기·Exporter 공용), `CommandGraphValidator`(+ `CommandGraphIssue`, `CommandGraphValidationResult`), `CommandGraphExporter`, `CommandGraphSaveHook`, `CommandGraphBuildCheck`, `CommandGraphEditor`(임시 인스펙터). 런타임 수정: `Branch.Condition` getter |
+| 3단계 신규 파일 (`Editor/Graph/View/`) | `CommandGraphWindow`, `CommandGraphCanvas`, `GridBackground`, `CommandEdgeLayer`, `CommandNodeView`, `CommandPortView`, `PanZoomManipulator`, `CommandGraphSettingsPanel`(+ `CommandGraphVariableDrawer`), `CommandGraphIssueList`, `CommandGraph.uss`. 수정: `CommandGraphEditor`(요약·상태·그래프 열기), `CommandGraph.excludeFromBuildCheck` + `CommandGraphBuildCheck` / `ExportAll` 제외 처리. 샘플: `Assets/ScriptableObects/CommandSystem/Samples/SampleCommandGraph.asset` |
 | 1단계 신규 파일 | `Graph/CommandGraphData.cs`, `Runtime/`(`CommandGraphRunner`, `CommandExecution`, `CommandContextState`, `CommandGraphVariables`), `Condition/`(`CommandCondition`, `ConstantCondition`, `VariableCondition`), `Command/Flow/`(`Branch`, `Parallel`, `Join`, `End`), `Command/`(`SetVariable`, `WaitEnterScene`, `SavePoint`), `Progress/`(`ICommandProgressStore`, `CommandProgressRecord`, `JsonFileCommandProgressStore`) |
 | 범위 밖 변경(자동) | Addressables 설정 에셋: export 시 라벨 `CommandData` 지정(4.3) |
 
@@ -323,7 +324,8 @@
 | `GraphVariableReferenceDrawer` | 노드 인스펙터에서 그래프 변수를 이름 드롭다운으로 선택하는 드로어 |
 | `CommandGraph.uss` | 스타일 |
 
-- 기존 `CommandContextContainerEditor(.Impl).cs` 는 정보와 "그래프 열기" 버튼만 남긴 인스펙터로 교체한다.
+- 뷰·창 클래스(3단계 이후)는 `Editor/Graph/View/` 에 둔다(9.4-1). `CommandGraphEditor` 인스펙터는 요약·export 상태·"그래프 열기" 버튼만 둔다.
+- 기존 `CommandContextContainerEditor.cs` 는 안내 문구만 표시하는 인스펙터로 교체했다(9.4-2).
 - 공용 헬퍼 `Assets/Script/Editor/EditorUtility.cs` 의 `DrawScriptHeader` / `DrawProperty` 를 재사용한다.
 - **이름 충돌 주의**
   - 프로젝트의 전역 `EditorUtility` 정적 클래스가 에디터 어셈블리 전체에서 `UnityEditor.EditorUtility` 를 가린다.
@@ -398,6 +400,26 @@
 | 6 | (구현 세부, 보고) 짝 추론의 제약 | 병렬 구간 안에서 Branch 경로 합류용 Join 을 쓰면 "처음 만나는 Join" 이 여러 개가 되어 모호 오류가 난다. 구간 안에서는 합류 없이 각 경로를 짝 Join 으로 직접 연결한다 | 검증기 메시지 |
 | 7 | (구현 세부, 보고) 검증기 추가 항목 | 명령 인스턴스 공유, Branch 조건 없음, Bool 변수에 Add / 대소 비교, 짝 없는 중첩 Parallel 흐름이 바깥 Join 에 도착, Join 이 여러 Parallel 의 짝, Parallel 구간 순환 | 7장 |
 | 8 | (구현 세부, 보고) 스모크 정리 | 테스트가 만든 빈 `CommandData` 그룹·라벨은 Cleanup 에서 제거한다. 실제 첫 export 때 다시 만들어진다 | 13.3 |
+
+### 9.4 3단계 결정 사항 (2026-11-29)
+| # | 질문 / 사안 | 결정 | 반영 위치 |
+|---|---|---|---|
+| 1 | 새 파일 위치 | `Editor/Graph/View/` 하위 폴더 신설 | 1.1 |
+| 2 | 구 `CommandContextContainerEditor` | Container 에는 연결된 그래프가 없으므로 안내 문구만 표시. 미사용 `.Impl.cs` 삭제 | 1.1 |
+| 3 | 검증용 샘플 그래프 | `Samples/SampleCommandGraph.asset` 커밋(identifier 90001, 자동 export 끔). 스모크 `CreateSample` 로 재생성 가능 | 12장 |
+| 4 | 커밋된 샘플이 빌드 전 검사를 실패시키는 문제 | `CommandGraph.excludeFromBuildCheck` 추가. 켜진 그래프는 빌드 전 검사와 `Export All` 에서 제외(개별 Export 는 가능). 샘플은 켜 둠 → Addressables 설정 변경 없음 | 4.3, `CommandGraphBuildCheck` |
+| 5 | 설정 패널의 시작 조건(SerializeReference) | 3단계는 현재 타입 이름과 값 표시만. 타입 선택은 4단계 `ManagedReferenceTypeDrawer` | 7장 |
+| 6 | (구현 세부, 보고) 연결선 레이어 위치 | content(줌 변환) 밖, 캔버스 크기로 두고 포트 위치를 `ChangeCoordinatesTo` 로 변환해 그림. 선 두께는 배율에 비례. content 가 크기 0 이어도 잘림·컬링 영향 없음 | 7장 |
+| 7 | (구현 세부, 보고) 데이터 변경 감지 | 창이 250ms 마다 `GetDirtyCount` 를 비교하고 `Undo.undoRedoPerformed` 도 구독해 캔버스 전체 재구성 + 검증·해시 재계산. 에셋 삭제 시 빈 상태로 전환. 코드로 그래프를 고치면 `SetDirty` 가 필요 | `CommandGraphWindow` |
+| 8 | (구현 세부, 보고) 창 상태 유지 | 그래프 참조와 줌·팬을 창에 직렬화해 도메인 리로드 후 복원(확인함). 창은 1개를 재사용. 새 창은 1280×720, 최소 640×360 | `CommandGraphWindow` |
+| 9 | (구현 세부, 보고) `[OnOpenAsset]` 시그니처 | 6000.3 에서 `InstanceIDToObject(int)` 가 Obsolete 라 `(EntityId, int)` + `EntityIdToObject` 사용 | 2장 API |
+| 10 | (구현 세부, 보고) 변수 선언 표시 | `CommandGraphVariableDrawer` 로 타입에 맞는 초기값 필드만 표시 | 설정 패널 |
+
+#### 3단계 에디터 API 요약 (4·5단계 참고)
+- `CommandGraphWindow.Open(graph)`, `Graph`, `Canvas`, `StatusText`. 편집 후 `Refresh` 는 dirty count 폴링이 처리한다.
+- `CommandGraphCanvas`: `Rebuild(graph)`, `ApplyIssues(result)`, `FindNodeViewOrNull(id)`, `NodeViews`, `SetView` / `Pan` / `ZoomAt(pivot, factor)` / `CanvasToGraph`, `FrameAll` / `FrameNode`, `Translate` / `Scale`, `ViewChanged`. 4단계 조작기는 캔버스에 `AddManipulator` 로 붙인다(팬은 중클릭·Alt+좌클릭만 사용하므로 좌클릭은 비어 있음).
+- `CommandNodeView`: `NodeId`, `InputPort`, `GetOutputPortOrNull`, `SetSelected`(표시만), `AddIssue` / `ClearIssues`, `HasError`. `CommandPortView`: `Node`, `Direction`, `PortIndex`, `Connector`.
+- `CommandEdgeLayer.DrawnEdgeCount`(검증용). 드래그 중 임시 연결선은 4단계에서 이 레이어에 추가한다.
 
 #### 2단계 편집 API 요약 (3·4단계 참고)
 - `CommandGraph`: `AddNode(context, position)` → id, `RemoveNode`, `Connect(from, port, to)`(기존 연결 교체), `Disconnect`, `AddVariable` / `RemoveVariableAt`, `FindNodeIndex` / `FindNodeOrNull`, 속성(identifier, 정책, `EntryNodeId`, `BeginCondition`, `ExportTarget`, `AutoExportOnSave`). **Undo 를 기록하지 않는 저수준 연산**이며, 4단계 `CommandGraphEditModel` 이 Undo 와 함께 감싼다. 노드 ID 는 1 부터(`NO_NODE = 0`).
@@ -478,7 +500,7 @@
   - Branch: `ConstantCondition` true/false 양쪽과 `SetVariable` → `VariableCondition` 판정을 확인한다.
   - `WaitEnterScene`: 씬 로드 중에는 대기하고, `SceneInstance.OnStart` 이후 진행하는지 로그로 확인한다.
 - 에디터
-  - 샘플 에셋을 열고 `unity command capture editor_window --window CommandGraphWindow` 로 노드와 연결선 표시를 확인한다.
+  - 샘플 에셋을 열고 `unity command capture editor_window --window CommandGraphWindow` 로 노드와 연결선 표시를 확인한다(3단계: `CommandGraphWindowSmoke`, 13.3).
   - 편집 후 Undo/Redo 를 하고 `script eval` 로 nodes/edges 수와 ID 를 비교한다.
 - 수동: 줌/팬, 드래그 연결의 조작감은 사용자가 확인한다.
 
@@ -500,6 +522,7 @@
 | 2026-11-28 | 구 Node/Container 는 필드만 유지, Once 는 완료 기록만 저장, 스모크 커밋 포함 | 9.2-1~3 |
 | 2026-11-28 | `GameManager.LoadScene` 추가로 `SceneInstance.Release` 호출 보장 | 9.2-4 |
 | 2026-11-29 | 데이터는 그래프 옆 `_Data`, 그룹 `CommandData`, 버전은 해시 변경 시만, Join 짝은 자동 추론 | 9.3-1~4 |
+| 2026-11-29 | 3단계: `View/` 폴더, 구 Container 인스펙터는 안내만, 샘플 그래프 커밋 + `excludeFromBuildCheck`, 시작 조건 타입 선택은 4단계 | 9.4-1~5 |
 
 ### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
 - 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.
@@ -514,6 +537,8 @@
 - Bash 에서 한글·따옴표가 많은 C# 을 heredoc 으로 쓰면 파싱에 실패한 적이 있다. 파일 작성은 Write 도구를 쓴다. 이 PC 에서는 `python` 실행이 불가했다.
 - 스모크 실행 순서: `Assets/Scenes/Title.unity` 를 연다 → `editor.playmode start` → Battle 의 `CommandSystem.IsSceneStarted` 가 true 가 될 때까지 대기 → `unity command script run --file AgentScripts/CommandGraphSmoke.cs --entry CommandGraphSmoke.Run --timeout 120`. 의도된 Assert 2개·Error 1개·Warning 1개가 나고, 12번(Battle 재로드)에서 11장의 `IngameSprite` 미해제로 `Asset Name: Icon/*.png` Assert 가 난다. 끝나면 Play Mode 종료 후 콘솔을 비우고 재컴파일로 에러 0 을 확인한다.
 - 2단계 Export 스모크 순서: Edit Mode 에서 `--entry CommandGraphExportSmoke.RunEdit` → Title 씬 Play Mode 진입 후 `RunPlay` → Play Mode 종료 후 `Cleanup`(테스트 에셋 `Assets/ScriptableObects/CommandSystem/_Smoke/` 와 빈 `CommandData` 그룹·라벨 제거). 파일: `AgentScripts/CommandGraphExportSmoke.cs`.
+- 3단계 창 스모크 순서(모두 Edit Mode): `--entry CommandGraphWindowSmoke.CreateSample`(샘플이 없을 때만 생성, `--args '[true]'` 로 재생성) → `Run`(창 열기·노드/연결 수·줌/팬·전체 보기·Undo) → `unity command capture editor_window --window CommandGraphWindow --output-path Screenshots/CommandGraphWindow.png` → `RunIssues`(임시 그래프로 오류 표시·연결 해제·에셋 삭제 시 빈 상태, `_Smoke/` 는 스스로 삭제). `Screenshots/` 는 커밋하지 않는다.
+- Bash 에서 입력 없는 `cat > 파일` 은 표준 입력을 기다리며 멈춘다(heredoc 만 사용).
 - Addressables 설정 에셋에 `m_DisableWriteTypeTree: 0` 줄이 추가되는 diff 는 패키지 재직렬화로 생긴 것이다(커밋 대상 아님).
 - `capture editor_window --window Inspector` 는 Inspector 가 다른 대상에 고정되어 있으면 선택을 바꿔도 반영되지 않는다.
 - `script eval` 인자에 작은따옴표 문자열을 쓰면 C# 문자 리터럴로 해석되어 실패한다. 큰따옴표를 쓰고 셸 인자는 작은따옴표로 감싼다.

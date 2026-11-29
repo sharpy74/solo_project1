@@ -2,8 +2,8 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// CommandGraph 임시 인스펙터(2단계). 기본 필드와 검증·Export 버튼, export 상태를 표시한다.
-/// 3단계에서 그래프 창이 생기면 "그래프 열기" 중심으로 정리한다.
+/// CommandGraph 인스펙터. 요약 정보와 export 상태, "그래프 열기" 버튼만 둔다.
+/// 편집·검증·Export 는 그래프 창(<see cref="CommandGraphWindow"/>)에서 한다.
 /// </summary>
 [CustomEditor(typeof(CommandGraph))]
 public sealed class CommandGraphEditor : Editor
@@ -11,37 +11,29 @@ public sealed class CommandGraphEditor : Editor
     private int cachedDirtyCount = -1;
     private string cachedStatus;
     private MessageType cachedStatusType;
-    private string lastReport;
 
     public override void OnInspectorGUI()
     {
         CommandGraph graph = (CommandGraph)target;
 
+        this.DrawScriptHeader();
+
+        if (GUILayout.Button("그래프 열기", GUILayout.Height(32)))
+        {
+            CommandGraphWindow.Open(graph);
+        }
+
         DrawStatus(graph);
 
-        using (new EditorGUILayout.HorizontalScope())
+        using (new EditorGUI.DisabledScope(true))
         {
-            if (GUILayout.Button("검증", GUILayout.Height(28)))
-            {
-                CommandGraphValidationResult result = CommandGraphValidator.Validate(graph);
-                lastReport = result.issues.Count == 0 ? "문제 없음" : result.ToReport();
-            }
-
-            if (GUILayout.Button("Export", GUILayout.Height(28)))
-            {
-                CommandGraphExportStatus status = CommandGraphExporter.Export(graph, true, out CommandGraphValidationResult result);
-                lastReport = $"{status}\n{result.ToReport()}";
-                cachedDirtyCount = -1;
-            }
+            EditorGUILayout.IntField("식별자", graph.Identifier);
+            EditorGUILayout.EnumPopup("진행 정책", graph.ProgressPolicy);
+            EditorGUILayout.IntField("노드 수", graph.Nodes.Count);
+            EditorGUILayout.IntField("연결 수", graph.Edges.Count);
+            EditorGUILayout.IntField("변수 수", graph.Variables.Count);
+            EditorGUILayout.ObjectField("데이터 에셋", graph.ExportTarget, typeof(CommandGraphData), false);
         }
-
-        if (!string.IsNullOrEmpty(lastReport))
-        {
-            EditorGUILayout.HelpBox(lastReport, MessageType.None);
-        }
-
-        EditorGUILayout.Space();
-        DrawDefaultInspector();
     }
 
     private void DrawStatus(CommandGraph graph)
@@ -59,24 +51,26 @@ public sealed class CommandGraphEditor : Editor
 
     private void UpdateStatus(CommandGraph graph)
     {
+        string suffix = graph.ExcludeFromBuildCheck ? "\n빌드 검사 제외 그래프" : string.Empty;
+
         if (!CommandGraphExporter.TryComputeHash(graph, out string hash, out CommandGraphValidationResult result))
         {
-            cachedStatus = $"검증 오류 {result.Count(CommandGraphIssueSeverity.Error)}건 — export 할 수 없습니다.";
+            cachedStatus = $"검증 오류 {result.Count(CommandGraphIssueSeverity.Error)}건 — export 할 수 없습니다." + suffix;
             cachedStatusType = MessageType.Error;
         }
         else if (graph.ExportTarget == null)
         {
-            cachedStatus = "export 필요 (데이터 없음)";
+            cachedStatus = "export 필요 (데이터 없음)" + suffix;
             cachedStatusType = MessageType.Warning;
         }
         else if (graph.ExportTarget.SourceHash != hash)
         {
-            cachedStatus = "export 필요 (그래프가 데이터보다 최신)";
+            cachedStatus = "export 필요 (그래프가 데이터보다 최신)" + suffix;
             cachedStatusType = MessageType.Warning;
         }
         else
         {
-            cachedStatus = $"최신 (exportVersion {graph.ExportTarget.ExportVersion})";
+            cachedStatus = $"최신 (exportVersion {graph.ExportTarget.ExportVersion})" + suffix;
             cachedStatusType = MessageType.Info;
         }
     }

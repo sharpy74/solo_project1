@@ -178,10 +178,18 @@ public static class CommandGraphExporter
         int exported = 0;
         int upToDate = 0;
         int failed = 0;
+        int excluded = 0;
 
         int loopCount = graphs.Count;
         for (int i = 0; i < loopCount; i++)
         {
+            // 빌드 검사 제외 그래프(샘플·작업 중)는 일괄 export 하지 않는다. 개별 Export 는 가능하다.
+            if (graphs[i].ExcludeFromBuildCheck)
+            {
+                excluded++;
+                continue;
+            }
+
             switch (Export(graphs[i], true, out _))
             {
                 case CommandGraphExportStatus.Exported: exported++; break;
@@ -190,7 +198,7 @@ public static class CommandGraphExporter
             }
         }
 
-        string message = $"[CommandGraph] 일괄 export: 갱신 {exported}, 최신 {upToDate}, 실패 {failed}";
+        string message = $"[CommandGraph] 일괄 export: 갱신 {exported}, 최신 {upToDate}, 실패 {failed}, 제외 {excluded}";
         if (failed > 0)
         {
             Debug.LogError(message);

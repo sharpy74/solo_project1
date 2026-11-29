@@ -1,0 +1,175 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bee323c5c4747a341b50a7fdf44d792e, type: 3}
+  m_Name: SampleCommandGraph
+  m_EditorClassIdentifier: Assembly-CSharp-Editor::CommandGraph
+  identifier: 90001
+  progressPolicy: 1
+  resetFlag: 0
+  entryNodeId: 1
+  beginCondition:
+    rid: 1385323738872152139
+  nodes:
+  - id: 1
+    position: {x: 0, y: 0}
+    context:
+      rid: 1385323738872152140
+  - id: 2
+    position: {x: 240, y: 0}
+    context:
+      rid: 1385323738872152141
+  - id: 3
+    position: {x: 480, y: -90}
+    context:
+      rid: 1385323738872152142
+  - id: 4
+    position: {x: 480, y: 90}
+    context:
+      rid: 1385323738872152143
+  - id: 5
+    position: {x: 720, y: 0}
+    context:
+      rid: 1385323738872152144
+  - id: 6
+    position: {x: 960, y: 0}
+    context:
+      rid: 1385323738872152145
+  - id: 7
+    position: {x: 1200, y: 0}
+    context:
+      rid: 1385323738872152146
+  - id: 8
+    position: {x: 1440, y: -90}
+    context:
+      rid: 1385323738872152147
+  - id: 9
+    position: {x: 1680, y: -90}
+    context:
+      rid: 1385323738872152148
+  - id: 10
+    position: {x: 1440, y: 90}
+    context:
+      rid: 1385323738872152149
+  edges:
+  - fromNodeId: 1
+    fromPort: 0
+    toNodeId: 2
+  - fromNodeId: 2
+    fromPort: 0
+    toNodeId: 3
+  - fromNodeId: 2
+    fromPort: 1
+    toNodeId: 4
+  - fromNodeId: 3
+    fromPort: 0
+    toNodeId: 5
+  - fromNodeId: 4
+    fromPort: 0
+    toNodeId: 5
+  - fromNodeId: 5
+    fromPort: 0
+    toNodeId: 6
+  - fromNodeId: 6
+    fromPort: 0
+    toNodeId: 7
+  - fromNodeId: 7
+    fromPort: 0
+    toNodeId: 8
+  - fromNodeId: 8
+    fromPort: 0
+    toNodeId: 9
+  - fromNodeId: 7
+    fromPort: 1
+    toNodeId: 10
+  variables:
+  - name: count
+    type: 1
+    boolValue: 0
+    intValue: 0
+    floatValue: 0
+  nextNodeId: 11
+  version: 1
+  exportTarget: {fileID: 0}
+  autoExportOnSave: 0
+  excludeFromBuildCheck: 1
+  references:
+    version: 2
+    RefIds:
+    - rid: 1385323738872152139
+      type: {class: OnceBeginCondition, ns: , asm: Assembly-CSharp}
+      data: 
+    - rid: 1385323738872152140
+      type: {class: WaitEnterScene, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+    - rid: 1385323738872152141
+      type: {class: Parallel, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+        flowCount: 2
+    - rid: 1385323738872152142
+      type: {class: WaitForSeconds, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+        second: 1
+    - rid: 1385323738872152143
+      type: {class: WaitForSeconds, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+        second: 2
+    - rid: 1385323738872152144
+      type: {class: Join, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+        mode: 0
+    - rid: 1385323738872152145
+      type: {class: SetVariable, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+        variable:
+          name: count
+          type: 1
+          index: -1
+        operation: 1
+        boolValue: 0
+        intValue: 1
+        floatValue: 0
+    - rid: 1385323738872152146
+      type: {class: Branch, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+        condition:
+          rid: 1385323738872152150
+    - rid: 1385323738872152147
+      type: {class: SavePoint, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+        waitSceneOnResume: 1
+    - rid: 1385323738872152148
+      type: {class: End, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+    - rid: 1385323738872152149
+      type: {class: End, ns: , asm: Assembly-CSharp}
+      data:
+        contextFlag: 0
+    - rid: 1385323738872152150
+      type: {class: VariableCondition, ns: , asm: Assembly-CSharp}
+      data:
+        variable:
+          name: count
+          type: 1
+          index: -1
+        compareOperator: 0
+        boolValue: 0
+        intValue: 1
+        floatValue: 0

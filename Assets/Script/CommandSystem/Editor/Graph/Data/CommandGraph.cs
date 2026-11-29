@@ -33,6 +33,9 @@ public sealed class CommandGraph : ScriptableObject
     [SerializeField] private CommandGraphData exportTarget;
     [SerializeField] private bool autoExportOnSave = true;
 
+    /// <summary>샘플·작업 중 그래프용. 켜면 빌드 전 검사와 일괄 Export 에서 제외한다.</summary>
+    [SerializeField] private bool excludeFromBuildCheck;
+
     public int Identifier { get => identifier; set => identifier = value; }
     public CommandProgressPolicy ProgressPolicy { get => progressPolicy; set => progressPolicy = value; }
     public CommandResetFlag ResetFlag { get => resetFlag; set => resetFlag = value; }
@@ -40,6 +43,7 @@ public sealed class CommandGraph : ScriptableObject
     public BeginCommandCondition BeginCondition { get => beginCondition; set => beginCondition = value; }
     public CommandGraphData ExportTarget { get => exportTarget; set => exportTarget = value; }
     public bool AutoExportOnSave { get => autoExportOnSave; set => autoExportOnSave = value; }
+    public bool ExcludeFromBuildCheck { get => excludeFromBuildCheck; set => excludeFromBuildCheck = value; }
     public int Version => version;
 
     public IReadOnlyList<CommandGraphNode> Nodes => nodes;
