@@ -28,11 +28,11 @@ public class WaitForSeconds : CommandContext
             }
         }
 #else
-        public Coroutine coroutine;
+        public WaitForSecondsHandle waitForSecondsHandle;
 
         public override void Reset()
         {
-            coroutine = null;
+            waitForSecondsHandle = null;
         }
 #endif
     }
@@ -57,7 +57,7 @@ public class WaitForSeconds : CommandContext
         state.cancelToken = new CancellationTokenSource();
         CommandSystem.WaitForSeconds(second, ON_WAIT_END, execution, state.cancelToken).Forget();
 #else
-        state.coroutine = CommandSystem.WaitForSeconds(second, ON_WAIT_END, execution);
+        state.waitForSecondsHandle = CommandSystem.WaitForSeconds(second, ON_WAIT_END, execution);
 #endif
     }
 
@@ -65,7 +65,7 @@ public class WaitForSeconds : CommandContext
     {
 #if !ENABLE_UNITASK
         // UniTask 경로는 State.Reset 에서 취소한다.
-        CommandSystem.StopWaitForSeconds(execution.GetState<State>().coroutine);
+        execution.GetState<State>().waitForSecondsHandle.StopOperation();
 #endif
     }
 

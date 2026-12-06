@@ -44,13 +44,17 @@ public static partial class CommandSystem
 
     private static readonly Action<CommandGraphData> ON_DATA_LOADED = RegisterGraphData;
     private static readonly Action<CommandGraphRunner, bool> ON_RUNNER_FINISHED = OnRunnerFinished;
+    
+    private static readonly Action<WaitForSecondsHandle> ON_RELEASE_WAIT_FOR_SECONDS_HANDLE = OnReleaseWaitForSecondsHandle;
 
     private static readonly ICommandProgressStore progressStore = new JsonFileCommandProgressStore();
 
 #if ENABLE_UNITASK
     private static readonly HashSet<int> EXECUTED_PAUSE_IDENTIFIERS = new HashSet<int>(4);
 #else
-    private static readonly Queue<WaitForSecondsRealtime> WAIT_FOR_SECONDS_REALTIME = new Queue<WaitForSecondsRealtime>(8);
+    private static readonly Queue<WaitForSecondsHandle> WAIT_FOR_SECONDS_REALTIME = new Queue<WaitForSecondsHandle>(8);
+
+    //private static readonly Queue<WaitForSecondsRealtime> WAIT_FOR_SECONDS_REALTIME = new Queue<WaitForSecondsRealtime>(8);
     private static readonly Dictionary<int, Coroutine> EXECUTED_PAUSE_COROUTINES = new Dictionary<int, Coroutine>(4);
 #endif
 
@@ -342,40 +346,28 @@ public static partial class CommandSystem
     /// <summary>
     /// seconds(실시간) 후 callback 을 호출한다. 그 사이 흐름이 노드를 떠났거나 정지되었으면 호출하지 않는다.
     /// </summary>
-    public static Coroutine WaitForSeconds(float seconds, Action<CommandExecution> callback, CommandExecution execution)
+    public static WaitForSecondsHandle WaitForSeconds(float seconds, Action<CommandExecution> callback, CommandExecution execution)
     {
-        return monoBehaviour.StartCoroutine(DelayedInvoke(seconds, callback, execution, execution.Generation));
+        WaitForSecondsHandle handle = RentWaitForSecondsRealtime();
+        handle.StartOperation(monoBehaviour, seconds, callback, execution);
+
+        return handle;
     }
 
-    public static void StopWaitForSeconds(Coroutine coroutine)
-    {
-        monoBehaviour.StopCoroutine(coroutine);
-    }
-
-    private static IEnumerator DelayedInvoke(float seconds, Action<CommandExecution> callback, CommandExecution execution, int generation)
-    {
-        WaitForSecondsRealtime waitForSecondsRealtime = RentWaitForSecondsRealtime(seconds);
-
-        yield return waitForSecondsRealtime;
-        WAIT_FOR_SECONDS_REALTIME.Enqueue(waitForSecondsRealtime);
-
-        if (execution.IsValid(generation))
-        {
-            callback(execution);
-        }
-    }
-
-    private static WaitForSecondsRealtime RentWaitForSecondsRealtime(float seconds)
+    private static WaitForSecondsHandle RentWaitForSecondsRealtime()
     {
         if (WAIT_FOR_SECONDS_REALTIME.Count > 0)
         {
-            WaitForSecondsRealtime waitForSecondsRealtime = WAIT_FOR_SECONDS_REALTIME.Dequeue();
-            waitForSecondsRealtime.waitTime = seconds;
-            waitForSecondsRealtime.Reset();
-            return waitForSecondsRealtime;
+            WaitForSecondsHandle handle = WAIT_FOR_SECONDS_REALTIME.Dequeue();
+            return handle;
         }
 
-        return new WaitForSecondsRealtime(seconds);
+        return new WaitForSecondsHandle(ON_RELEASE_WAIT_FOR_SECONDS_HANDLE);
+    }
+
+    private static void OnReleaseWaitForSecondsHandle(WaitForSecondsHandle handle)
+    {
+        WAIT_FOR_SECONDS_REALTIME.Enqueue(handle);
     }
 #endif
 
@@ -429,6 +421,9 @@ public static partial class CommandSystem
 
     private static IEnumerator DelayedPause(int identifier, float delay)
     {
+        yield return null;
+        //TODO: 요부분 구현이 바뀌어서 새로 구현이 필요함
+        /*
         WaitForSecondsRealtime waitForSecondsRealtime = RentWaitForSecondsRealtime(delay);
 
         yield return waitForSecondsRealtime;
@@ -436,6 +431,7 @@ public static partial class CommandSystem
 
         EXECUTED_PAUSE_COROUTINES[identifier] = null;
         SetPauseInternal();
+        */
     }
 #endif
 
