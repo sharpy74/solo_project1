@@ -69,8 +69,11 @@ public sealed class CommandGraphRunner
     private bool isProcessing;
     private bool isStopRequested;
     private bool isAbortRequested;
+
+#if UNITY_EDITOR
     private int enterFrame = -1;
     private int enterCountInFrame;
+#endif
 
     public CommandGraphData Data => data;
     public CommandGraphVariables Variables => variables;
@@ -103,7 +106,9 @@ public sealed class CommandGraphRunner
         data = graphData;
         onFinished = finishedCallback;
         nextForkId = 0;
+#if UNITY_EDITOR
         enterFrame = -1;
+#endif
         IsRunning = true;
 
         variables.Initialize(data);
@@ -231,10 +236,12 @@ public sealed class CommandGraphRunner
 
     private void EnterNode(CommandExecution execution, int nodeIndex)
     {
+#if UNITY_EDITOR
         if (!CountEnter())
         {
             return;
         }
+#endif
 
         CommandContext context = data.GetContext(nodeIndex);
         execution.BeginNode(nodeIndex, RentState(context));
@@ -426,6 +433,7 @@ public sealed class CommandGraphRunner
         ReturnState(context, execution.DetachState());
     }
 
+#if UNITY_EDITOR
     private bool CountEnter()
     {
         int frame = Time.frameCount;
@@ -446,8 +454,9 @@ public sealed class CommandGraphRunner
 
         return true;
     }
+#endif
 
-    #endregion
+#endregion
 
     #region 정지 / 완료
 
