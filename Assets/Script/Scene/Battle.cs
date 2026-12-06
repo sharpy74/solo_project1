@@ -14,7 +14,7 @@ public class Battle : SceneInstance
     {
         base.PreLoad();
 
-        TimeManager.Instance.SetGameSpeed(0.0f);
+        GameTime.SetGameSpeed(0.0f);
 
         EntityRoot = transform.Find("BattleObjects");
         Entity = new Entitys();
@@ -35,7 +35,7 @@ public class Battle : SceneInstance
 
     protected override void OnStart()
     {
-        TimeManager.Instance.SetGameSpeed(1.0f);
+        GameTime.SetGameSpeed(1.0f);
 
         HUD hud = UIController.ShowInstant<HUD>();
         hud.Init();
@@ -57,7 +57,7 @@ public class Battle : SceneInstance
     protected override void Update()
     {
         base.Update();
-        float deltaTime = Time.deltaTime * TimeManager.Instance.GameSpeed;
+        float deltaTime = Time.deltaTime * GameTime.GameSpeed;
 
         Entity.OnUpdate(deltaTime);
         EnemySpawner.OnUpdate(deltaTime);

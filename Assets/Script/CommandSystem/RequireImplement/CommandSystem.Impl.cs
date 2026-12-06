@@ -12,8 +12,9 @@ public static partial class CommandSystem
     {
         if (pauseCount == 0)
         {
-            speedBeforePause = TimeManager.Instance.GameSpeed;
-            TimeManager.Instance.SetGameSpeed(0.0f);
+            
+            speedBeforePause = GameTime.GameSpeed;
+            GameTime.SetGameSpeed(0.0f);
         }
 
         pauseCount++;
@@ -26,7 +27,7 @@ public static partial class CommandSystem
         pauseCount--;
         if (pauseCount == 0)
         {
-            TimeManager.Instance.SetGameSpeed(speedBeforePause);
+            GameTime.SetGameSpeed(speedBeforePause);
         }
     }
 }
