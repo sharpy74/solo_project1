@@ -1,8 +1,9 @@
+using Cysharp.Threading.Tasks;
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Identifiers;
 #if ENABLE_UNITASK
 using System.Threading;
 #endif
@@ -46,16 +47,15 @@ public static partial class CommandSystem
     private static readonly Action<CommandGraphRunner, bool> ON_RUNNER_FINISHED = OnRunnerFinished;
     
     private static readonly Action<WaitForSecondsHandle> ON_RELEASE_WAIT_FOR_SECONDS_HANDLE = OnReleaseWaitForSecondsHandle;
+    private static readonly Action<DelayedPauseHandle> ON_RELEASE_DELAYED_PAUSE_HANDLE = OnReleaseDelayedPauseHandle;
 
     private static readonly ICommandProgressStore progressStore = new JsonFileCommandProgressStore();
 
-#if ENABLE_UNITASK
     private static readonly HashSet<int> EXECUTED_PAUSE_IDENTIFIERS = new HashSet<int>(4);
-#else
-    private static readonly Queue<WaitForSecondsHandle> WAIT_FOR_SECONDS_REALTIME = new Queue<WaitForSecondsHandle>(8);
+#if !ENABLE_UNITASK
+    private static readonly Queue<WaitForSecondsHandle> WAIT_FOR_SECONDS_HANDLES = new Queue<WaitForSecondsHandle>(8);
 
-    //private static readonly Queue<WaitForSecondsRealtime> WAIT_FOR_SECONDS_REALTIME = new Queue<WaitForSecondsRealtime>(8);
-    private static readonly Dictionary<int, Coroutine> EXECUTED_PAUSE_COROUTINES = new Dictionary<int, Coroutine>(4);
+    private static readonly Queue<DelayedPauseHandle> DELAYED_PAUSE_HANDLES = new Queue<DelayedPauseHandle>(8);
 #endif
 
     /// <summary>현재 씬의 기초 로드·생성(SceneInstance.OnStart)이 끝났는지.</summary>
@@ -356,9 +356,9 @@ public static partial class CommandSystem
 
     private static WaitForSecondsHandle RentWaitForSecondsRealtime()
     {
-        if (WAIT_FOR_SECONDS_REALTIME.Count > 0)
+        if (WAIT_FOR_SECONDS_HANDLES.Count > 0)
         {
-            WaitForSecondsHandle handle = WAIT_FOR_SECONDS_REALTIME.Dequeue();
+            WaitForSecondsHandle handle = WAIT_FOR_SECONDS_HANDLES.Dequeue();
             return handle;
         }
 
@@ -367,7 +367,7 @@ public static partial class CommandSystem
 
     private static void OnReleaseWaitForSecondsHandle(WaitForSecondsHandle handle)
     {
-        WAIT_FOR_SECONDS_REALTIME.Enqueue(handle);
+        WAIT_FOR_SECONDS_HANDLES.Enqueue(handle);
     }
 #endif
 
@@ -395,43 +395,34 @@ public static partial class CommandSystem
             }
         }
 #else
-    public static void RegisterDelayedPause(int identifier, float delay)
+    public static DelayedPauseHandle RegisterDelayedPause(int identifier, float delay)
     {
-        Coroutine coroutine = monoBehaviour.StartCoroutine(DelayedPause(identifier, delay));
+        DelayedPauseHandle handle = RentDelayedPause();
+        handle.StartOperation(monoBehaviour, identifier, delay, SetPauseInternal);
 
-        EXECUTED_PAUSE_COROUTINES.Add(identifier, coroutine);
+        Debug.Assert(!EXECUTED_PAUSE_IDENTIFIERS.Contains(identifier));
+        EXECUTED_PAUSE_IDENTIFIERS.Add(identifier);
+
+        return handle;
     }
 
-    public static void ReleasePause(int identifier)
+    private static DelayedPauseHandle RentDelayedPause()
     {
-        if (EXECUTED_PAUSE_COROUTINES.TryGetValue(identifier, out Coroutine coroutine))
+        if (DELAYED_PAUSE_HANDLES.Count > 0)
         {
-            if (coroutine == null)
-            {
-                SetResumeInternal();
-            }
-            else
-            {
-                monoBehaviour.StopCoroutine(coroutine);
-            }
-
-            EXECUTED_PAUSE_COROUTINES.Remove(identifier);
+            DelayedPauseHandle handle = DELAYED_PAUSE_HANDLES.Dequeue();
+            return handle;
         }
+
+        return new DelayedPauseHandle(ON_RELEASE_DELAYED_PAUSE_HANDLE);
     }
 
-    private static IEnumerator DelayedPause(int identifier, float delay)
+    private static void OnReleaseDelayedPauseHandle(DelayedPauseHandle handle)
     {
-        yield return null;
-        //TODO: 요부분 구현이 바뀌어서 새로 구현이 필요함
-        /*
-        WaitForSecondsRealtime waitForSecondsRealtime = RentWaitForSecondsRealtime(delay);
+        SetResumeInternal();
 
-        yield return waitForSecondsRealtime;
-        WAIT_FOR_SECONDS_REALTIME.Enqueue(waitForSecondsRealtime);
-
-        EXECUTED_PAUSE_COROUTINES[identifier] = null;
-        SetPauseInternal();
-        */
+        DELAYED_PAUSE_HANDLES.Enqueue(handle);
+        EXECUTED_PAUSE_IDENTIFIERS.Remove(handle.Identifier);
     }
 #endif
 

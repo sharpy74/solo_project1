@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Identifiers;
 
 public class WaitForSecondsHandle
 {
@@ -39,6 +40,64 @@ public class WaitForSecondsHandle
         }
 
         ReleaseHandle();
+    }
+
+    public void StopOperation()
+    {
+        Debug.Assert(monoBehaviour != null);
+
+        monoBehaviour.StopCoroutine(coroutine);
+        ReleaseHandle();
+    }
+
+    private void ReleaseHandle()
+    {
+        Debug.Assert(coroutine != null);
+
+        monoBehaviour = null;
+        coroutine = null;
+
+        releaseHandleAction.Invoke(this);
+    }
+}
+
+public class DelayedPauseHandle
+{
+    private MonoBehaviour monoBehaviour;
+
+    public int Identifier { get; private set; }
+
+    private Coroutine coroutine;
+    private readonly WaitForSecondsRealtime waitForSecondsRealtime;
+
+    private readonly Action<DelayedPauseHandle> releaseHandleAction;
+
+    public DelayedPauseHandle(Action<DelayedPauseHandle> releaseHandleAction)
+    {
+        monoBehaviour = null;
+        coroutine = null;
+        waitForSecondsRealtime = new WaitForSecondsRealtime(0.0f);
+        this.releaseHandleAction = releaseHandleAction;
+    }
+
+    public void StartOperation(MonoBehaviour behavior, int identifier, float seconds, Action callback)
+    {
+        Debug.Assert(coroutine == null);
+
+        Identifier = identifier;
+
+        waitForSecondsRealtime.waitTime = seconds;
+        waitForSecondsRealtime.Reset();
+
+        monoBehaviour = behavior;
+        monoBehaviour.StartCoroutine(DelayedInvoke(callback));
+    }
+
+    private IEnumerator DelayedInvoke(Action callback)
+    {
+        yield return waitForSecondsRealtime;
+
+        callback.Invoke();
     }
 
     public void StopOperation()

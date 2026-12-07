@@ -12,7 +12,6 @@ public static partial class CommandSystem
     {
         if (pauseCount == 0)
         {
-            
             speedBeforePause = GameTime.GameSpeed;
             GameTime.SetGameSpeed(0.0f);
         }
