@@ -1,15 +1,12 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// 그래프 안의 흐름 하나. runner 가 풀링한다.
-/// 현재 노드 인덱스, 노드 상태 객체, 방문 이력 스택, fork id 를 보유한다.
+/// 현재 노드 인덱스, 노드 상태 객체, fork id 를 보유한다.
 /// </summary>
 public sealed class CommandExecution
 {
     public const int NO_FORK = -1;
-
-    private readonly List<int> history = new List<int>(16);
 
     private CommandContextState state;
     private bool isActive;
@@ -32,8 +29,6 @@ public sealed class CommandExecution
 
     /// <summary>SavePoint 재개로 시작한 첫 노드를 실행 중인지.</summary>
     public bool IsResumeEntry => isResumeEntry;
-
-    public int HistoryCount => history.Count;
 
     public CommandGraphVariables Variables => Runner.Variables;
 
@@ -68,31 +63,6 @@ public sealed class CommandExecution
         }
 
         Runner.RequestStep(this, CommandGraphRunner.StepKind.Complete, port);
-    }
-
-    /// <summary>
-    /// 이력에서 count 만큼 되돌아가 그 노드에 다시 진입한다.
-    /// Start 노드, Parallel/Join 경계, SavePoint 재개 지점 이전으로는 되돌릴 수 없다(Assert).
-    /// </summary>
-    public void Undo(int count)
-    {
-        if (!TryBeginStep())
-        {
-            return;
-        }
-
-        Runner.RequestStep(this, CommandGraphRunner.StepKind.Undo, count);
-    }
-
-    /// <summary>Start 노드 전용. 이력에 남기지 않고 출력 0 으로 진행한다.</summary>
-    internal void BeginFlow()
-    {
-        if (!TryBeginStep())
-        {
-            return;
-        }
-
-        Runner.RequestStep(this, CommandGraphRunner.StepKind.Begin, 0);
     }
 
     /// <summary>End 노드 전용. 이 흐름을 종료한다.</summary>
@@ -161,7 +131,6 @@ public sealed class CommandExecution
         isResumeEntry = false;
         CurrentIndex = CommandGraphData.NO_TARGET;
         ForkId = NO_FORK;
-        history.Clear();
         Generation++;
     }
 
@@ -183,12 +152,6 @@ public sealed class CommandExecution
         return detached;
     }
 
-    /// <summary>처리되지 못한 진행 요청을 취소해, 같은 노드에서 다시 요청할 수 있게 한다.</summary>
-    internal void CancelStep()
-    {
-        isStepPending = false;
-    }
-
     internal void MarkResumeEntry()
     {
         isResumeEntry = true;
@@ -197,27 +160,6 @@ public sealed class CommandExecution
     internal void ClearResumeEntry()
     {
         isResumeEntry = false;
-    }
-
-    internal void PushHistory(int nodeIndex)
-    {
-        history.Add(nodeIndex);
-    }
-
-    /// <summary>이력에서 count 개를 꺼내고, 마지막으로 꺼낸 노드 인덱스를 반환한다.</summary>
-    internal int PopHistory(int count)
-    {
-        Debug.Assert(count > 0 && count <= history.Count);
-
-        int targetPosition = history.Count - count;
-        int target = history[targetPosition];
-        history.RemoveRange(targetPosition, count);
-        return target;
-    }
-
-    internal void ClearHistory()
-    {
-        history.Clear();
     }
 
     #endregion

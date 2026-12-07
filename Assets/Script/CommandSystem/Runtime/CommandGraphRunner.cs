@@ -6,7 +6,7 @@ using UnityEngine;
 /// 그래프 1개의 실행 인스턴스(순수 C#). 같은 데이터 에셋을 여러 runner 가 동시에 실행할 수 있다.
 /// 실행 상태는 모두 runner 와 <see cref="CommandExecution"/> 가 보유하며 데이터 에셋은 읽기만 한다.
 ///
-/// 진행 요청(Complete / Undo / End / Fork / Join)은 대기 큐에 넣고 단일 루프에서 처리한다(트램펄린).
+/// 진행 요청(Complete / End / Fork / Join)은 대기 큐에 넣고 단일 루프에서 처리한다(트램펄린).
 /// OnEnter 안에서 즉시 Complete 가 호출되어도 재귀가 생기지 않는다.
 /// </summary>
 public sealed class CommandGraphRunner
@@ -14,9 +14,7 @@ public sealed class CommandGraphRunner
     internal enum StepKind
     {
         Enter,
-        Begin,
         Complete,
-        Undo,
         End,
         Fork,
         Join,
@@ -187,17 +185,8 @@ public sealed class CommandGraphRunner
                     EnterNode(step.execution, step.value);
                     break;
 
-                case StepKind.Begin:
-                    // Start 노드는 이력에 남기지 않는다(Undo 경계).
-                    CompleteNode(step.execution, 0, false);
-                    break;
-
                 case StepKind.Complete:
-                    CompleteNode(step.execution, step.value, true);
-                    break;
-
-                case StepKind.Undo:
-                    UndoNode(step.execution, step.value);
+                    CompleteNode(step.execution, step.value);
                     break;
 
                 case StepKind.End:
@@ -261,17 +250,11 @@ public sealed class CommandGraphRunner
         }
     }
 
-    private void CompleteNode(CommandExecution execution, int port, bool recordHistory)
+    private void CompleteNode(CommandExecution execution, int port)
     {
-        int nodeIndex = execution.CurrentIndex;
-        int target = data.GetOutputTarget(nodeIndex, port);
+        int target = data.GetOutputTarget(execution.CurrentIndex, port);
 
         ExitNode(execution);
-
-        if (recordHistory)
-        {
-            execution.PushHistory(nodeIndex);
-        }
 
         if (target == CommandGraphData.NO_TARGET)
         {
@@ -284,23 +267,6 @@ public sealed class CommandGraphRunner
         }
     }
 
-    private void UndoNode(CommandExecution execution, int count)
-    {
-        bool isValidCount = count > 0 && count <= execution.HistoryCount;
-        Debug.Assert(isValidCount,
-            $"Undo 범위가 흐름 이력을 넘습니다(Parallel/Join 경계 또는 SavePoint 재개 지점). node: {execution.CurrentIndex}, count: {count}, history: {execution.HistoryCount}");
-        if (!isValidCount)
-        {
-            // 흐름이 멈추지 않도록 요청만 버리고 현재 노드를 유지한다.
-            execution.CancelStep();
-            return;
-        }
-
-        StopNode(execution);
-        int target = execution.PopHistory(count);
-        EnterNode(execution, target);
-    }
-
     private void ForkNode(CommandExecution execution)
     {
         int nodeIndex = execution.CurrentIndex;
@@ -309,7 +275,7 @@ public sealed class CommandGraphRunner
         int forkId = nextForkId++;
         forks.Add(forkId, new ForkRecord(execution.ForkId, nodeIndex));
 
-        // 도착한 흐름은 여기서 끝나고, 출력 포트마다 새 흐름이 만들어진다(새 흐름의 이력은 비어 있어 Undo 경계가 된다).
+        // 도착한 흐름은 여기서 끝나고, 출력 포트마다 새 흐름이 만들어진다.
         ExitNode(execution);
         ReleaseFlow(execution);
 
@@ -370,15 +336,9 @@ public sealed class CommandGraphRunner
             int forkId = execution.ForkId;
             execution.ForkId = forks[forkId].parentForkId;
             forks.Remove(forkId);
+        }
 
-            // Parallel/Join 경계는 Undo 로 넘을 수 없다.
-            execution.ClearHistory();
-            CompleteNode(execution, 0, false);
-        }
-        else
-        {
-            CompleteNode(execution, 0, true);
-        }
+        CompleteNode(execution, 0);
     }
 
     private void StopForkFlows(int forkId, CommandExecution except)

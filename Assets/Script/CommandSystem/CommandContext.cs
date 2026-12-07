@@ -42,7 +42,7 @@ public abstract class CommandContext
     {
     }
 
-    /// <summary>runner 정지, Undo, Join Any 에 의한 형제 흐름 정지 등으로 중단될 때 호출된다.</summary>
+    /// <summary>runner 정지, Join Any 에 의한 형제 흐름 정지 등으로 중단될 때 호출된다.</summary>
     public virtual void OnStop(CommandExecution execution)
     {
     }
