@@ -280,7 +280,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 |---|---|
 | 입력 / 출력 | 입력 없음 / 1 (Next) |
 | 설정 | 없음(Context Flag 도 표시하지 않는다) |
-| 동작 | 진입하면 바로 출력으로 진행한다. 실행 이력에 남지 않으므로 첫 노드에서 Undo 해도 Start 로 돌아가지 않는다. |
+| 동작 | 진입하면 바로 출력으로 진행한다. |
 | 제약 | 그래프를 만들 때 ID 1 로 1개만 생긴다. 생성 메뉴에 없고, 삭제·복사·잘라내기·복제 대상에서 빠진다(전체 선택 후 삭제해도 남는다). |
 | 미연결 | 진입 노드가 Start 인데 출력이 비어 있으면 실행 즉시 그래프가 완료된다(경고 표시). 시작 조건이 `Once` 면 이때도 완료 기록이 남으니 주의한다. |
 
@@ -288,7 +288,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 | 플래그 | 의미 |
 |---|---|
 | `MoveNextImmediate` | 노드에 진입하자마자 다음으로 진행한다. 명령이 시작만 하고 결과를 기다리지 않게 할 때 쓴다(예: 연출 재생을 걸어 두고 바로 다음 노드로). 출력 0 번 포트로 간다. |
-| `BlockBackspace` | 되돌리기(Undo) 차단용으로 남아 있는 플래그다. **현재 런타임에서 참조하는 곳이 없다**(동작하지 않음). |
+| `BlockBackspace` | 이 노드가 실행되는 동안 **안드로이드 기기의 뒤로가기 버튼을 막는다**. 게임에 뒤로가기 처리가 아직 없어 **현재는 동작하지 않는다**. |
 
 > **장면 메모** — 노드 도감 페이지 형식이 잘 어울린다. 노드마다 "출력 포트 수 / 하는 일 / 금지 사항" 3칸 카드.
 
@@ -422,7 +422,6 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 
 ### 9.3 알아 둘 점
 - **그래프를 수정해 export 하면 기존 저장은 무효가 된다.** 출시 후 튜토리얼 그래프를 고칠 때는 이 점을 감안한다. 노드 위치만 옮긴 경우는 데이터가 바뀌지 않아 버전도 그대로다.
-- 재개 직후에는 Undo 이력이 비어 있다. 재개한 SavePoint 이전으로는 되돌릴 수 없다.
 - 저장 파일 위치: `Application.persistentDataPath/CommandProgress/{identifier}.json`. 에디터에서 테스트를 초기화하려면 이 파일을 지우거나 `ResetProgress` 를 부른다.
 - 진행 저장소는 인터페이스(`ICommandProgressStore`)로 분리되어 있어, 나중에 정식 세이브 시스템이 생기면 구현체만 교체한다.
 
@@ -580,7 +579,7 @@ public class Battle : SceneInstance
 | 실행 중 값이 필요하면 `CommandContextState` 를 상속한 상태 클래스를 만들고 `CreateState()` 에서 반환한다. `Reset()` 에서 참조를 비운다. | runner 가 타입별로 풀링해 `execution.GetState<T>()` 로 준다. |
 | 끝나면 `execution.Complete(port)` 를 **한 번** 호출한다. | 같은 노드에서 중복 호출은 무시된다. |
 | 비동기 콜백에서는 진입 때의 `execution.Generation` 을 보관했다가 `execution.IsValid(generation)` 일 때만 `Complete` 한다. | 그 사이 노드를 떠났거나 정지·재사용된 흐름에 잘못 통지하지 않기 위해. |
-| `OnStop` 에서 시작한 작업(코루틴, 구독 등)을 정리한다. | runner 정지, Undo, Join Any 로 중단될 때 불린다. |
+| `OnStop` 에서 시작한 작업(코루틴, 구독 등)을 정리한다. | runner 정지, Join Any 로 중단될 때 불린다. |
 | 콜백은 정적 캐시 델리게이트로 둔다(`static readonly Action<CommandExecution>`). | 클로저 할당 방지(프로젝트 컨벤션). |
 | 전제 조건은 `Debug.Assert`, try/catch 는 쓰지 않는다. | CLAUDE.md 규칙. |
 | 출력 포트가 여러 개면 `OutputPortCount` 와 `GetOutputPortName` 을 오버라이드한다. | 에디터 포트 생성·export 에 쓰인다. |
@@ -592,7 +591,7 @@ public class Battle : SceneInstance
 ```
 흐름 도착 ─▶ OnEnter(e) ──(작업)──▶ e.Complete(port) ─▶ OnExit(e) ─▶ 다음 노드
                 │
-                └─ 중단(정지 / Undo / Join Any) ─▶ OnStop(e)
+                └─ 중단(정지 / Join Any) ─▶ OnStop(e)
 상태 객체는 OnExit / OnStop 이 끝난 뒤 풀로 돌아간다(두 메서드 안에서는 GetState 사용 가능).
 ```
 
@@ -681,8 +680,8 @@ public sealed class WaitSignal : CommandContext
 - 시간 대기가 필요하면 직접 코루틴을 만들지 말고 `CommandSystem.WaitForSeconds(seconds, callback, execution)` / `StopWaitForSeconds` 를 쓴다(`Command/WaitForSeconds.cs` 참고). 씬의 코루틴 호스트와 `WaitForSecondsRealtime` 풀을 쓴다.
 
 ### 13.5 되돌리기(Undo)
-- 명령 안에서 `execution.Undo(count)` 를 부르면 이 흐름의 방문 이력에서 count 만큼 되돌아가 그 노드에 다시 들어간다(예: 튜토리얼의 "이전" 버튼).
-- Branch 는 넘어서 되돌릴 수 있다. **Start 노드, Parallel/Join 경계, SavePoint 재개 지점 이전으로는 되돌릴 수 없다**(Assert 후 요청 무시, 현재 노드 유지).
+- 런타임 되돌리기 기능은 **없다**(2026-12-07 제거). 실행 결과를 되돌리지 못하고 위치만 옮기는 구조였기 때문이다.
+- 이전 단계로 다시 가야 하는 진행(예: 잘못 고른 선택지 뒤 분기점으로 복귀)은 그래프에 되돌아가는 연결을 그려 만든다(루프 참고).
 
 ### 13.6 새 조건 만들기 (게임 상태 조회형)
 1. `RequireImplement/Conditions/` 폴더에 `CommandCondition` 을 상속한 `[Serializable]` 클래스를 만든다.
@@ -746,7 +745,7 @@ public sealed class EnemyCountCondition : CommandCondition
 | `RegisterDelayedPause` 를 같은 identifier 로 두 번 호출 | `ArgumentException` | 먼저 `ReleasePause` |
 | 일시정지 중 씬 전환 | 일시정지 카운트가 남을 수 있다 | 씬 전환 전에 `ReleasePause` |
 | Addressables 위치 조회 자체 실패 | 예외가 나고 로드 상태가 Loading 에 머문다(시작 요청이 대기열에 쌓임) | 개별 에셋 null 결과는 에러 로그로 처리됨 |
-| `BlockBackspace` 플래그 | 현재 동작하지 않는다 | — |
+| `BlockBackspace` 플래그(안드로이드 뒤로가기 차단) | 뒤로가기 처리가 없어 현재 동작하지 않는다 | 뒤로가기 처리를 만들 때 활성 노드의 이 플래그를 확인하도록 연결 |
 | 클래스 이름 변경 | Missing 노드가 된다 | `[MovedFrom]` |
 | `WaitForSeconds` 클래스명 | `UnityEngine.WaitForSeconds` 를 가린다 | 유니티 쪽은 전체 이름 사용 |
 | 에디터 코드의 `EditorUtility` | 프로젝트 전역 `EditorUtility` 가 `UnityEditor.EditorUtility` 를 가린다 | `UnityEditor.EditorUtility.SetDirty` 처럼 전체 이름 |

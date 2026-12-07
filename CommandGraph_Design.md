@@ -1,6 +1,6 @@
 # CommandSystem 그래프 노드 에디터 설계 (UI Toolkit 직접 구현 + 분기·병렬 런타임)
 
-> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **1~6단계 전체 구현 완료(2026-11-29)** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
+> 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **1~7단계 전체 구현 완료(2026-11-29), 런타임 Undo 제거(2026-12-07, 9.9)** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
 1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
@@ -83,7 +83,7 @@
 1. **데이터 / 실행 상태 / 에디터 뷰 분리.**
    기존 구조는 실행 상태(`contextIndex`, `isExit` 등)가 공유 SO 의 NonSerialized 필드에 있어, 같은 에셋을 동시에 2회 실행할 수 없고 Play Mode 중 에셋 오염 위험이 있다.
 2. **에셋은 런타임에 절대 수정하지 않는다.** 실행 상태는 runner/execution 이 보유한다.
-3. 인덱스 기반 흐름(`MoveNext`, `Undo(count)`)을 **노드 ID + 포트 기반**으로 바꾼다.
+3. 인덱스 기반 흐름(`MoveNext`)을 **노드 ID + 포트 기반**으로 바꾼다. 기존 `Undo(count)` 는 옮겼다가 2026-12-07 제거했다(9.9).
 4. 프로젝트 컨벤션 준수: 사전 크기 컬렉션, 캐싱된 Count 의 for 루프, 풀링, Assert 로 전제 조건 확인, 의도된 null 만 null 체크, try/catch 없음. 주석은 한국어, 식별자는 영어.
 
 ## 4. 데이터 구조 — 편집용 그래프 / 런타임 데이터 분리 (9장 답변 a 반영)
@@ -157,7 +157,7 @@
 - **데이터만 보유**한다. 실행 상태 필드는 제거한다.
 - `abstract int OutputPortCount`, `virtual string GetOutputPortName(int port)`: 에디터 포트 생성용
 - `OnEnter(CommandExecution e)`, `OnExit(CommandExecution e)`, `OnStop(CommandExecution e)`
-- 완료 통지: `e.Complete(outputPort)` (기존 `MoveNext` 대체). `MoveNextImmediate` / `BlockBackspace` 플래그는 유지.
+- 완료 통지: `e.Complete(outputPort)` (기존 `MoveNext` 대체). `MoveNextImmediate` / `BlockBackspace` 플래그는 유지. `BlockBackspace` 는 노드 실행 중 **안드로이드 기기의 뒤로가기 버튼을 막는** 플래그다(Undo 와 무관). 게임에 뒤로가기 처리가 아직 없어 런타임에서 참조하지 않는다.
 - 노드별 임시 상태(예: 대기 코루틴, 취소 토큰)
   - `virtual CommandContextState CreateState()` 로 상태 객체를 만든다.
   - 상태 객체는 runner 가 타입별로 풀링하고 `CommandExecution` 에 붙인다.
@@ -222,7 +222,7 @@
 
 ## 6. 런타임 실행 (`CommandGraphRunner`, 순수 C#)
 - 그래프 1개의 실행 인스턴스다. 같은 에셋을 여러 runner 가 동시에 실행할 수 있다.
-- 활성 흐름 목록을 가진다. 각 흐름은 풀링된 `CommandExecution` 이다. 현재 노드 인덱스(런타임 데이터 기준), 상태 객체, 방문 이력 스택을 보유한다.
+- 활성 흐름 목록을 가진다. 각 흐름은 풀링된 `CommandExecution` 이다. 현재 노드 인덱스(런타임 데이터 기준), 상태 객체, fork id 를 보유한다.
 - 그래프 변수 값(5.5)은 runner 가 보유한다. 흐름끼리 공유한다.
 - 진행: `Complete(port)` → 인접 배열 조회 → 다음 노드 진입. 대상이 없으면 해당 흐름을 종료한다. 모든 흐름이 끝나면 그래프 완료 이벤트를 낸다.
 - **재귀 방지 (트램펄린)**
@@ -233,10 +233,7 @@
 - **흐름 계보(fork id)**
   - `Parallel` 이 만든 흐름마다 부모 fork id 를 기록한다.
   - `Join Any` 가 정지시키는 "나머지 흐름"은 같은 fork id 를 가진 형제 흐름으로 한정한다. 무관한 병렬 흐름을 잘못 정지시키지 않기 위함이다.
-  - Undo 경계 판정에도 fork id 를 사용한다.
-- Undo(count)
-  - 해당 흐름의 이력 스택에서 되돌린다.
-  - **Parallel/Join 경계는 넘을 수 없다**(Assert). Branch 는 넘을 수 있다.
+- 되돌리기(Undo)는 **없다**(2026-12-07 제거, 9.9). 흐름은 방문 이력을 보관하지 않는다. 이전 단계로 돌아가는 진행은 그래프에 되돌아가는 연결을 그려 만든다.
 - Stop: 활성 흐름 전부에 `OnStop` 을 호출한 뒤 상태와 execution 을 풀에 반환한다. `Complete` 처리 중 Stop 이 호출되는 경우(재진입)는 플래그로 지연 처리한다.
 - SavePoint: 노드 플래그가 아닌 `SavePoint` 명령으로 구현한다(5.4).
 - 진행 저장소 `ICommandProgressStore`
@@ -248,7 +245,6 @@
     - 쓰기: 임시 파일에 먼저 쓴 뒤 교체한다. 쓰는 도중 종료되어도 파일이 깨지지 않게 하기 위함이다.
     - 실패 처리: 파일 없음, 읽기/쓰기 실패, JSON 파손, `exportVersion` 불일치는 모두 **명시적으로 처리**한다. 에러/경고 로그를 남기고 "저장 없음"으로 간주해 처음부터 시작한다.
     - I/O 예외를 잡으려면 try/catch 가 필요하다. CLAUDE.md 의 예외 규칙(파일 I/O 는 명시 처리) 해석에 따라 **이 클래스 내부의 파일 I/O 호출에 한해** 사용한다(13.2 참고).
-  - Undo 이력은 저장하지 않는다. SavePoint 에서 재개하면 이력이 비어 있으므로 그 이전으로는 Undo 할 수 없다(Assert).
 
 ### 6.1 진행 정책 (9장 답변 b, 9.1 답변 3 반영)
 그래프 창의 설정 패널에서 그래프마다 지정한다. 지정값은 export 시 데이터에 포함된다.
@@ -385,7 +381,7 @@
 | 3 | 스모크 스크립트 커밋 | `AgentScripts/CommandGraphSmoke.cs` 커밋에 포함 | 12장 |
 | 4 | `SceneInstance.Release` 미호출(기존 버그) | `GameManager` 도 수정: `LoadScene` 추가, `Title` 이 사용 | 6.3 |
 | 5 | (구현 세부, 보고) 짝 없는 Join | 단순 합류로 동작. Join Any 가 무관한 형제 흐름을 정지시키지 않도록 함 | 4.2 |
-| 6 | (구현 세부, 보고) 범위 밖 Undo | Assert 후 요청만 버리고 현재 노드 유지(흐름이 멈춘 채 남지 않게) | 6장 Undo |
+| 6 | (구현 세부, 보고) 범위 밖 Undo | Assert 후 요청만 버리고 현재 노드 유지(흐름이 멈춘 채 남지 않게). **2026-12-07 Undo 제거로 폐기**(9.9) | 6장 |
 | 7 | (구현 세부, 보고) 프레임당 진입 상한(4096) 초과 | Assert 후 runner 스스로 중단하고 `CommandSystem` 에 통지해 레지스트리에서 정리. 진행 기록은 건드리지 않음 | 6장 트램펄린 |
 | 8 | (구현 세부, 보고) `JsonFileCommandProgressStore` 의 try 범위 | 파일 읽기와 같은 블록에서 `JsonUtility.FromJson`(파손 JSON 예외)까지 처리 | 6장 진행 저장소, 13.2 |
 | 9 | (구현 세부, 보고) `WaitForSeconds` 시간 기준 | 기존과 같이 실시간(`WaitForSecondsRealtime`). 일시정지(GameSpeed 0) 중에도 흐른다. 게임 시간 기준이 필요하면 별도 결정 | 5.3 |
@@ -458,6 +454,24 @@
 6. 새 그래프 identifier 는 생성 메뉴에서 기존 최대값 + 1 로 1회 지정한다. `CreateAssetMenu` 를 같은 경로의 `[MenuItem]` + `ProjectWindowUtil.CreateAsset` 으로 바꿨다.
 7. 사용자 메모: 써 보고 과스펙이면 7단계 전체를 되돌릴 수 있다. 그래서 변경은 7단계 커밋 하나로 묶는다.
 
+### 9.9 런타임 Undo 제거 (2026-12-07)
+1. **경위**
+   - 기존 `CommandContextNode.Undo(count)` 는 위치 인덱스만 빼고 다시 진입하는 코드였다.
+   - 설계 때 이 기능의 의미를 사용자에게 묻지 않고, 흐름별 이력 스택과 Parallel/Join 경계 규칙을 붙여 그대로 옮겼다.
+   - 이 기능은 사용자가 요청한 적이 없다. 9장·9.1 Q&A 에 Undo 항목이 없다.
+2. **문제**
+   - 지나온 노드의 실행 결과(변수, 저장, 외부 효과)를 되돌리지 않고 위치만 옮긴다. 대상 노드를 다시 실행하므로 `SetVariable` Add 같은 결과가 이중으로 적용된다.
+   - Join 을 넘어 병렬 구간 전체를 되돌리는 동작도 정의되지 않았다.
+   - `BlockBackspace` 를 "Undo 차단" 으로 잘못 해석했다. 실제 의미는 안드로이드 뒤로가기 차단이다(5.1).
+3. **결정**
+   - 런타임 Undo 를 제거한다: `CommandExecution.Undo`, 방문 이력, `StepKind.Undo` / `StepKind.Begin`, `UndoNode`.
+   - Start 는 `Complete(0)` 로 진행한다. 스모크의 Undo 항목도 삭제한다.
+   - `BlockBackspace` 는 유지한다(Undo 와 무관).
+4. **다시 필요해질 때**
+   - 각 명령이 자기 실행 결과를 역순으로 되돌리는 구조(방문 단위 상태 보관, `OnUndo`)부터 새로 설계한다.
+   - 병렬 구간을 넘는 범위와 되돌릴 수 없는 명령의 처리도 함께 정한다.
+5. **검증**: 컴파일 에러 0. 런타임 스모크 20/20 통과. Start → WaitEnterScene → Parallel → Join All → SetVariable → Branch 샘플 그래프를 Play Mode 에서 실행해 정상 완료를 확인했다(검증 후 삭제).
+
 #### 5단계 API 요약 (6단계 참고)
 - `CommandGraphClipboard`: `Serialize` / `TryDeserialize` / `Copy` / `CanPaste` / `CanDeserialize`, `PREFIX`. `CommandGraphEditModel.PasteNodes(entries, edges, offset)` → 새 ID 목록.
 - `CommandGraphCanvas`: `CopySelection` / `CutSelection` / `PasteAt(panelPos)` / `DuplicateSelection`, `ApplyRunningCounts`. 공용 명령 Copy/Cut/Paste/Duplicate 처리.
@@ -485,7 +499,7 @@
 #### 1단계 런타임 API 요약 (다음 단계 참고)
 - `CommandSystem`: `OnEnterScene` / `NotifySceneStarted` / `OnExitScene`, `CreateNewCommandBehaviour(identifier)`, `ResetProgress`, `IsCompleted`, `RegisterGraphData`(로드 콜백·테스트), `IsSceneStarted`, `IsDataLoaded`, `ActiveRunnerCount`, `ProgressStore`, `COMMAND_DATA_LABEL = "CommandData"`.
 - `CommandContext`: `OutputPortCount`, `GetOutputPortName`, `CreateState`, `OnEnter/OnExit/OnStop(CommandExecution)`.
-- `CommandExecution`: `Complete(port)`, `Undo(count)`, `GetState<T>()`, `Generation` + `IsValid(generation)`(비동기 콜백 무효화), `Variables`, `ConditionContext`, `IsResumeEntry`. 흐름 노드 전용 `EndFlow` / `Fork` / `ArriveJoin` 은 internal.
+- `CommandExecution`: `Complete(port)`, `GetState<T>()`, `Generation` + `IsValid(generation)`(비동기 콜백 무효화), `Variables`, `ConditionContext`, `IsResumeEntry`. 흐름 노드 전용 `EndFlow` / `Fork` / `ArriveJoin` 은 internal.
 - 그래프 변수 참조는 `CommandVariableReference`(이름·타입·인덱스). Exporter(2단계)가 이름으로 인덱스를 채운다.
 
 ## 10. 작업 순서
@@ -546,7 +560,7 @@
 - 런타임 스모크
   - `AgentScripts/CommandGraphSmoke.cs`(Assets 밖)를 `unity command script run` 으로 실행한다.
   - 코드로 Parallel → WaitForSeconds ×2 → Join → Branch → End 그래프를 만들고 Play Mode 에서 실행한다.
-  - 진입/완료 순서 로그, Undo 경계 Assert, 동시 2회 실행 독립성을 확인한다.
+  - 진입/완료 순서 로그, 동시 2회 실행 독립성을 확인한다.
   - Export 왕복: 코드로 만든 `CommandGraph` → export → `CommandGraphData` 의 배열과 해시를 확인한다. 그래프를 수정하면 해시가 달라지는지도 확인한다.
   - 진행 정책
     - `ResumeFromSavePoint` 그래프: SavePoint 도달 → 정지 → 재실행 시 저장 위치부터 시작하는지, 변수 값이 복원되는지 확인한다.
@@ -583,6 +597,7 @@
 | 2026-11-29 | 5단계: 시스템 클립보드, 깨진 클립보드 JSON 은 처리하지 않음(기존 데이터 유지·예외 로그), 값 필드는 `VariableTypeField` 표식, 디버그 하이라이트 포함 | 9.6-1~3 |
 | 2026-11-29 | 6단계: 구 Node/Container 클래스·인스펙터·빈 에셋 삭제, 미사용 enum 2개 삭제, CLAUDE.md CommandSystem 설명 1문장 갱신 | 9.7-1~3 |
 | 2026-11-29 | 7단계: Start 노드(ID 1, 추가·삭제 불가), 진입 지정 유지, 미연결 경고, 빌드 규칙, 진입 삭제 시 Start 복귀, identifier 자동 지정 | 9.8, 14장 |
+| 2026-12-07 | 런타임 Undo 제거(요청되지 않은 기능, 결과를 되돌리지 않음). `BlockBackspace` 는 안드로이드 뒤로가기 차단용으로 유지 | 9.9 |
 
 ### 13.2 지켜야 할 규칙 (CLAUDE.md 요약 — 원문 우선)
 - 주석/설명은 한국어, 식별자는 영어. 요청 범위 밖 코드는 수정하지 않고 버그는 보고만 한다.
@@ -616,7 +631,7 @@
   - `VisualElement.transform` 만 Obsolete 라 대체 API 로 설계를 수정했다.
 - 설계 보완 사항(이번 재검토에서 반영)
   - 조회 정보는 export 시 데이터 에셋에 미리 계산해 둔다(런타임 캐시 없음)
-  - fork id 기반 `Join Any` 정지 범위와 Undo 경계
+  - fork id 기반 `Join Any` 정지 범위와 Undo 경계(Undo 는 2026-12-07 제거, 9.9)
   - Join 카운트 초기화
   - 코루틴 호스트 연결
   - `BeginCommandCondition` 시그니처 변경
@@ -644,8 +659,8 @@
 ### 14.3 설계
 | 항목 | 내용 | 근거 |
 |---|---|---|
-| 런타임 클래스 | `Command/Flow/Start.cs`: `CommandContext` 파생, 출력 1(`Next`), 입력 없음. `OnEnter` 에서 `execution.BeginFlow()`(internal) 호출 | `End` 와 같은 흐름 노드 패턴. `CommandGraphData` 형식은 바꾸지 않고 일반 노드로 export 한다 |
-| Undo 경계 | runner 에 `StepKind.Begin` 추가 → `CompleteNode(execution, 0, recordHistory: false)`. Start 는 이력에 남지 않는다 | 첫 노드에서 Undo 시 Start 로 돌아가 즉시 재진행하는 동작을 막는다. 지금(진입 노드 = 첫 노드)과 결과가 같다(이력 없음 → Assert) |
+| 런타임 클래스 | `Command/Flow/Start.cs`: `CommandContext` 파생, 출력 1(`Next`), 입력 없음. `OnEnter` 에서 `execution.Complete(0)` 호출(아래 "진행" 참고) | `End` 와 같은 흐름 노드 패턴. `CommandGraphData` 형식은 바꾸지 않고 일반 노드로 export 한다 |
+| 진행 | `OnEnter` 에서 `execution.Complete(0)` 로 바로 다음 노드로 진행한다 | 처음에는 Undo 경계용으로 `StepKind.Begin`(이력에 남기지 않는 진행)을 두었으나 2026-12-07 Undo 제거와 함께 없앴다(9.9) |
 | enum | `CommandContextType.Start` 를 `End` 뒤에 추가 | 기존 값 유지. 상태 풀은 `Type` 키라 영향 없음 |
 | 입력 포트 | `CommandContext` 에 `virtual bool HasInputPort => true`, Start 는 false. 노드 뷰는 입력 포트를 숨긴다(객체는 유지해 null 분기를 늘리지 않음) | `OutputPortCount` 와 같은 수준의 포트 정의 |
 | ID | `CommandGraph.START_NODE_ID = 1`. 필드 초기값 `nextNodeId = 2`. 일반 노드는 2 부터 | 요청 |
@@ -656,7 +671,7 @@
 | 연결 | `EdgeConnectManipulator`: 노드 본체에 놓아 입력으로 연결할 때 `HasInputPort` 가 false 면 무시. `EditModel.Connect` 는 Assert. Start 출력 → 다른 노드는 일반 노드와 같다 | |
 | 진입 노드 삭제 시 | `CommandGraph.RemoveNode` 에서 지운 노드가 진입 노드면 `NO_NODE` 대신 **Start 로 되돌린다** | 목적 1. 진입 노드를 지워도 오류가 생기지 않는다(14.6-2) |
 | 표시 | 제목 "Start", 분류 흐름. 진입이면 기존처럼 "▶" + 초록 테두리 | 기존 진입 표시 재사용 |
-| 인스펙터 | Start 는 편집할 값이 없으므로 `contextFlag` 도 숨기고 "설정 항목이 없습니다" 안내만 표시 | `MoveNextImmediate`·`BlockBackspace` 는 Start 에서 의미가 없다 |
+| 인스펙터 | Start 는 편집할 값이 없으므로 `contextFlag` 도 숨기고 "설정 항목이 없습니다" 안내만 표시 | `MoveNextImmediate`·`BlockBackspace`(뒤로가기 차단) 는 머무르지 않는 Start 에서 의미가 없다 |
 | 분석 | 변경 없음(진입은 `entryNodeId` 기준). Start 는 입력이 없어 병렬 구간 추론에 끼지 않는다 | |
 | 검증 (오류) | Start 가 없음 / Start 가 2개 이상 / Start 의 ID 가 1 이 아님 / Start 로 들어오는 연결. 편집기로는 만들 수 없고 YAML 직접 수정·옛 샘플에서만 생긴다 | 목적 2 |
 | 검증 (도달 불가) | 진입 노드를 Start 가 아닌 노드로 바꾸면 Start 는 도달 불가가 된다. Start 는 지울 수 없어 고칠 방법이 없으므로 **Start 자신은 도달 불가 경고에서 제외**한다. Start 뒤에 연결된 노드는 지금처럼 경고 | 해결 불가능한 경고는 남기지 않는다(14.6-1) |
@@ -664,7 +679,7 @@
 | 빌드(릴리즈) 규칙 | 에디터에서는 디버깅을 위해 진입을 아무 노드로 바꿔 export·실행할 수 있다. **빌드 전 검사(`CommandGraphBuildCheck`)에서만** "진입 노드가 Start 가 아님", "Start 가 연결되지 않음" 을 문제로 보고 빌드를 중단한다. `Check Export State` 메뉴도 같은 검사를 쓴다. `excludeFromBuildCheck` 그래프는 제외 | 사용자 결정(2026-11-29): 에디터 플레이 중 빠른 디버깅이 주목적, 최종 형태 보장은 빌드 단계에서 |
 
 ### 14.4 수정·생성 파일
-- 런타임: `Command/Flow/Start.cs`(신규), `RequireImplement/CommandContextType.cs`, `CommandContext.cs`(`HasInputPort`), `Runtime/CommandExecution.cs`(`BeginFlow`), `Runtime/CommandGraphRunner.cs`(`StepKind.Begin`)
+- 런타임: `Command/Flow/Start.cs`(신규), `RequireImplement/CommandContextType.cs`, `CommandContext.cs`(`HasInputPort`), `Runtime/CommandExecution.cs`(`BeginFlow`), `Runtime/CommandGraphRunner.cs`(`StepKind.Begin`). `BeginFlow` / `StepKind.Begin` 은 2026-12-07 Undo 제거와 함께 삭제(9.9)
 - 에디터 데이터·검증: `Editor/Graph/Data/CommandGraph.cs`, `CommandGraphValidator.cs`, `CommandGraphBuildCheck.cs`(빌드 규칙)
 - 에디터 뷰: `View/CommandGraphEditModel.cs`, `View/CommandGraphCanvas.cs`(삭제 메뉴 상태), `View/CommandNodeView.cs`(입력 포트 숨김, 분류), `View/EdgeConnectManipulator.cs`, `View/CommandGraphClipboard.cs`, `View/CommandNodeCreateDropdown.cs`, `View/CommandNodeInspector.cs`(Start 안내), `CommandGraph.uss`(입력 포트 숨김이 클래스 방식이면)
 - 에셋: `Samples/SampleCommandGraph.asset` 재생성(Start → `WaitEnterScene` …, 진입 = Start), `_Data` 재 export
@@ -678,7 +693,7 @@
 4. **저장 시 자동 export**: 새 그래프(Start 만)도 이제 유효하므로 처음 저장할 때 `_Data` 에셋과 Addressables `CommandData` 그룹 항목이 바로 생긴다. 지금은 오류라 생기지 않았다. 의도된 동작으로 본다.
 5. **이름 `Start`**: 전역 네임스페이스라 `Start()` 메서드를 가진 클래스(MonoBehaviour, `CommandGraphRunner`) 안의 식 위치(`x is Start`)에서는 메서드로 해석될 수 있다. 그래프 코드에서는 그런 위치에 쓰지 않고, 판별은 `CommandContextType.Start` 로 한다. `End` 와 맞춰 `Start` 로 한다.
 6. **Undo/Redo**: 모든 편집이 `Undo.RecordObject` 로 그래프 전체를 기록하고 Start 는 어떤 편집으로도 지워지지 않으므로 Undo 로 Start 없는 상태가 생기지 않는다.
-7. **Start 의 `MoveNextImmediate` 플래그**: 인스펙터에서 숨기지만 YAML 로 켜져 있어도 `BeginFlow` 요청이 먼저 들어가 중복 요청으로 무시된다. 문제 없음.
+7. **Start 의 `MoveNextImmediate` 플래그**: 인스펙터에서 숨기지만 YAML 로 켜져 있어도 `OnEnter` 의 `Complete(0)` 요청이 먼저 들어가 중복 요청으로 무시된다. 문제 없음.
 8. **디버그 하이라이트**: Start 는 진입 즉시 넘어가 같은 프레임에 끝나므로 실행 중 표시가 보이지 않는다. 의도된 동작.
 9. **노드 배치**: Start 는 (0,0) 에 생긴다. 창을 처음 열면 전체 보기로 Start 가 화면 중앙에 온다(기존 FrameAll 동작 확인 필요).
 10. **Start 미연결 그래프를 실행했을 때의 부작용** (진입 노드 삭제 → Start 로 복귀하면 생길 수 있음)
@@ -697,5 +712,5 @@
 
 ### 14.7 검증
 - 컴파일 에러 0.
-- 새 스모크 항목: 새 그래프에 Start(ID 1) 1개·진입 = Start·검증 오류 0 / 삭제·전체 선택 삭제·잘라내기·복제 후에도 Start 1개 / 생성 메뉴에 Start 없음 / Start 입력으로 연결 불가 / 복사 데이터에 Start 없음 / 진입 노드 삭제 시 Start 로 복귀 + Undo 로 원래 진입 복원 / 진입을 옮겨도 Start 에 경고 없음 / Export 결과에 Start 포함, `entryIndex` 가 Start / 런타임 Start → 다음 노드 진행, 첫 노드 Undo 1 은 Assert 로 거부.
+- 새 스모크 항목: 새 그래프에 Start(ID 1) 1개·진입 = Start·검증 오류 0 / 삭제·전체 선택 삭제·잘라내기·복제 후에도 Start 1개 / 생성 메뉴에 Start 없음 / Start 입력으로 연결 불가 / 복사 데이터에 Start 없음 / 진입 노드 삭제 시 Start 로 복귀 + Undo 로 원래 진입 복원 / 진입을 옮겨도 Start 에 경고 없음 / Export 결과에 Start 포함, `entryIndex` 가 Start / 런타임 Start → 다음 노드 진행. (첫 노드 Undo 거부 항목은 2026-12-07 Undo 제거로 삭제)
 - 1~5단계 스모크 회귀.

@@ -1,7 +1,7 @@
 // CommandGraph 런타임 스모크 테스트 (설계 문서 12장).
 // Play Mode 에서 Battle 씬이 시작된 뒤 실행한다:
 //   unity command script run --file AgentScripts/CommandGraphSmoke.cs --entry CommandGraphSmoke.Run --timeout 120
-// 의도적으로 Assert / 에러 / 경고 로그를 발생시키는 항목이 있다(Undo 경계, JSON 파손, exportVersion 불일치).
+// 의도적으로 Assert / 에러 / 경고 로그를 발생시키는 항목이 있다(JSON 파손, exportVersion 불일치).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -28,29 +28,6 @@ public static class CommandGraphSmoke
         {
             LOG.Add(appendInt0 ? label + ":" + execution.Variables.GetInt(0) : label);
             execution.Complete(0);
-        }
-    }
-
-    public sealed class SmokeUndo : CommandContext
-    {
-        public static int remaining;
-        public int count = 1;
-
-        public override CommandContextType CommandContextType => CommandContextType.End;
-        public override int OutputPortCount => 1;
-
-        public override void OnEnter(CommandExecution execution)
-        {
-            LOG.Add("undo");
-            if (remaining > 0)
-            {
-                remaining--;
-                execution.Undo(count);
-            }
-            else
-            {
-                execution.Complete(0);
-            }
         }
     }
 
@@ -301,38 +278,7 @@ public static class CommandGraphSmoke
             Check("4. ConstantCondition true/false, 동기 완료", Logs() == "ct,cf2" && CommandSystem.ActiveRunnerCount == baseRunners, Logs());
         }
 
-        // 5. Undo
-        {
-            G g = new G();
-            g.Chain(g.Add(Log("u1")), g.Add(Log("u2")), g.Add(new SmokeUndo { count = 1 }), g.Add(Log("u-end")));
-            Register(g.Build(90004, CommandProgressPolicy.AlwaysFromStart));
-
-            Reset();
-            SmokeUndo.remaining = 1;
-            CommandSystem.CreateNewCommandBehaviour(90004);
-            Check("5. Undo(1) 로 이전 노드 재진입", Logs() == "u1,u2,undo,u2,undo,u-end", Logs());
-        }
-
-        // 5-1. Undo 경계: Parallel 로 만들어진 흐름은 이력이 비어 있어 Undo 불가(Assert)
-        {
-            G g = new G();
-            int par = g.Add(Par(2));
-            int undo = g.Add(new SmokeUndo { count = 1 });
-            int log = g.Add(Log("other"));
-            g.Link(par, 0, undo);
-            g.Link(par, 1, log);
-            Register(g.Build(90005, CommandProgressPolicy.AlwaysFromStart));
-
-            Reset();
-            SmokeUndo.remaining = 1;
-            CommandSystem.CreateNewCommandBehaviour(90005);
-            bool asserted = CAPTURED.Any(m => m.StartsWith("Assert") && m.Contains("Undo 범위"));
-            bool stillRunning = CommandSystem.ActiveRunnerCount == baseRunners + 1;
-            SimulateSceneRestart();
-            Check("5-1. Parallel 경계 Undo 는 Assert, 흐름은 현재 노드 유지", asserted && stillRunning, string.Join(" / ", CAPTURED));
-        }
-
-        // 5-2. Start 노드(7단계): 바로 다음 노드로 진행, 이력에 남지 않아 첫 노드의 Undo 는 Assert. 미연결 Start 는 즉시 완료.
+        // 5-2. Start 노드(7단계): 바로 다음 노드로 진행. 미연결 Start 는 즉시 완료.
         {
             G g = new G();
             int start = g.Add(new Start());
@@ -343,19 +289,6 @@ public static class CommandGraphSmoke
             Reset();
             CommandSystem.CreateNewCommandBehaviour(90006);
             Check("5-2. Start → 다음 노드 진행, 동기 완료", Logs() == "s1" && CommandSystem.ActiveRunnerCount == baseRunners, Logs());
-
-            G u = new G();
-            int uStart = u.Add(new Start());
-            u.Chain(uStart, u.Add(new SmokeUndo { count = 1 }), u.Add(Log("s-end")));
-            Register(u.Build(90007, CommandProgressPolicy.AlwaysFromStart, entry: uStart));
-
-            Reset();
-            SmokeUndo.remaining = 1;
-            CommandSystem.CreateNewCommandBehaviour(90007);
-            bool asserted = CAPTURED.Any(m => m.StartsWith("Assert") && m.Contains("Undo 범위"));
-            bool stillRunning = CommandSystem.ActiveRunnerCount == baseRunners + 1;
-            SimulateSceneRestart();
-            Check("5-3. Start 다음 첫 노드의 Undo(1) 는 Assert(Start 로 돌아가지 않음)", asserted && stillRunning && !Logs().Contains("s-end"), $"{Logs()} / {string.Join(" / ", CAPTURED)}");
 
             G e = new G();
             e.Add(new Start());
@@ -480,17 +413,17 @@ public static class CommandGraphSmoke
             Check("10. 진입 상한 초과 시 Assert 후 중단·정리", asserted && CommandSystem.ActiveRunnerCount == baseRunners, $"entries: {LOG.Count}, runners: {CommandSystem.ActiveRunnerCount}");
         }
 
-        // 11. 일시정지: TimeManager, 중복 카운트, 직전 속도 복원
+        // 11. 일시정지: GameTime, 중복 카운트, 직전 속도 복원
         {
-            TimeManager.Instance.SetGameSpeed(0.5f);
+            GameTime.SetGameSpeed(0.5f);
             CommandSystem.SetPauseInternal();
             CommandSystem.SetPauseInternal();
-            float paused = TimeManager.Instance.GameSpeed;
+            float paused = GameTime.GameSpeed;
             CommandSystem.SetResumeInternal();
-            float stillPaused = TimeManager.Instance.GameSpeed;
+            float stillPaused = GameTime.GameSpeed;
             CommandSystem.SetResumeInternal();
-            float resumed = TimeManager.Instance.GameSpeed;
-            TimeManager.Instance.SetGameSpeed(1.0f);
+            float resumed = GameTime.GameSpeed;
+            GameTime.SetGameSpeed(1.0f);
             Check("11. 일시정지 카운트·직전 속도 복원", paused == 0.0f && stillPaused == 0.0f && resumed == 0.5f, $"{paused}/{stillPaused}/{resumed}");
         }
 
