@@ -41,10 +41,14 @@ public sealed class CommandGraphRunner
         public readonly int parentForkId;
         public readonly int parallelIndex;
 
-        public ForkRecord(int parentForkId, int parallelIndex)
+        /// <summary>짝 Join All 에 도착한 흐름 수. fork 기록이 지워지면 함께 사라진다.</summary>
+        public readonly int arrivalCount;
+
+        public ForkRecord(int parentForkId, int parallelIndex, int arrivalCount = 0)
         {
             this.parentForkId = parentForkId;
             this.parallelIndex = parallelIndex;
+            this.arrivalCount = arrivalCount;
         }
     }
 
@@ -58,7 +62,13 @@ public sealed class CommandGraphRunner
     private readonly Dictionary<int, ForkRecord> forks = new Dictionary<int, ForkRecord>(4);
     private readonly Dictionary<Type, Stack<CommandContextState>> statePools = new Dictionary<Type, Stack<CommandContextState>>(8);
 
-    /// <summary>Join All 용 노드별 도착 카운트. 발동 후 0 으로 초기화한다(루프 재진입 대응).</summary>
+    /// <summary>하위 fork 기록을 지울 때 쓰는 재사용 버퍼.</summary>
+    private readonly List<int> removeForkIds = new List<int>(4);
+
+    /// <summary>
+    /// 짝 Parallel 이 없는 Join All 용 노드별 도착 카운트. 발동 후 0 으로 초기화한다(루프 재진입 대응).
+    /// 짝이 있는 Join All 은 <see cref="ForkRecord.arrivalCount"/> 로 fork 마다 따로 센다.
+    /// </summary>
     private int[] joinArrivals = Array.Empty<int>();
 
     private CommandGraphData data;
@@ -314,8 +324,8 @@ public sealed class CommandGraphRunner
 
         if (mode == CommandJoinMode.All)
         {
-            joinArrivals[nodeIndex]++;
-            if (joinArrivals[nodeIndex] < data.GetIncomingCount(nodeIndex))
+            int arrivalCount = isForkJoin ? AddForkArrival(execution.ForkId) : ++joinArrivals[nodeIndex];
+            if (arrivalCount < data.GetIncomingCount(nodeIndex))
             {
                 // 먼저 도착한 흐름은 여기서 끝나고, 마지막 흐름이 이어서 진행한다.
                 ExitNode(execution);
@@ -329,16 +339,28 @@ public sealed class CommandGraphRunner
             StopForkFlows(execution.ForkId, execution);
         }
 
-        joinArrivals[nodeIndex] = 0;
-
         if (isForkJoin)
         {
+            // fork 기록을 지우면 그 안의 도착 카운트도 함께 사라진다.
             int forkId = execution.ForkId;
             execution.ForkId = forks[forkId].parentForkId;
             forks.Remove(forkId);
         }
+        else
+        {
+            joinArrivals[nodeIndex] = 0;
+        }
 
         CompleteNode(execution, 0);
+    }
+
+    /// <summary>fork 의 짝 Join All 도착 수를 1 늘리고, 늘어난 값을 반환한다.</summary>
+    private int AddForkArrival(int forkId)
+    {
+        ForkRecord record = forks[forkId];
+        int arrivalCount = record.arrivalCount + 1;
+        forks[forkId] = new ForkRecord(record.parentForkId, record.parallelIndex, arrivalCount);
+        return arrivalCount;
     }
 
     private void StopForkFlows(int forkId, CommandExecution except)
@@ -354,6 +376,31 @@ public sealed class CommandGraphRunner
 
             StopNode(flow);
             ReleaseFlow(flow);
+        }
+
+        RemoveDescendantForks(forkId);
+    }
+
+    /// <summary>
+    /// forkId 안에 중첩된 하위 fork 기록을 모두 지운다. 정지된 흐름이 남긴 Join All 도착 카운트도 함께 사라진다.
+    /// forkId 자신의 기록은 <see cref="JoinNode"/> 가 parentForkId 를 읽은 뒤에 지운다.
+    /// </summary>
+    private void RemoveDescendantForks(int forkId)
+    {
+        // IsInFork 가 부모 기록을 따라가므로, 대상을 모두 모은 뒤에 지운다.
+        removeForkIds.Clear();
+        foreach (KeyValuePair<int, ForkRecord> pair in forks)
+        {
+            if (pair.Key != forkId && IsInFork(pair.Key, forkId))
+            {
+                removeForkIds.Add(pair.Key);
+            }
+        }
+
+        int removeCount = removeForkIds.Count;
+        for (int i = 0; i < removeCount; i++)
+        {
+            forks.Remove(removeForkIds[i]);
         }
     }
 
