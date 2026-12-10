@@ -63,9 +63,17 @@ public class WaitForSecondsHandle
 
 public class DelayedPauseHandle
 {
+    public enum OperationStatus
+    {
+        None,
+        Invoked,
+        Stopped,
+    }
+
     private MonoBehaviour monoBehaviour;
 
     public int Identifier { get; private set; }
+    public OperationStatus Status { get; private set; }
 
     private Coroutine coroutine;
     private readonly WaitForSecondsRealtime waitForSecondsRealtime;
@@ -89,28 +97,30 @@ public class DelayedPauseHandle
         waitForSecondsRealtime.waitTime = seconds;
         waitForSecondsRealtime.Reset();
 
+        Status = OperationStatus.None;
+
         monoBehaviour = behavior;
-        monoBehaviour.StartCoroutine(DelayedInvoke(callback));
+        coroutine = monoBehaviour.StartCoroutine(DelayedInvoke(callback));
     }
 
     private IEnumerator DelayedInvoke(Action callback)
     {
         yield return waitForSecondsRealtime;
 
+        Status = OperationStatus.Invoked;
         callback.Invoke();
     }
 
     public void StopOperation()
     {
         Debug.Assert(monoBehaviour != null);
+        if (Status == OperationStatus.None)
+        {
+            Status = OperationStatus.Stopped;
+        }
 
-        monoBehaviour.StopCoroutine(coroutine);
-        ReleaseHandle();
-    }
-
-    private void ReleaseHandle()
-    {
         Debug.Assert(coroutine != null);
+        monoBehaviour.StopCoroutine(coroutine);
 
         monoBehaviour = null;
         coroutine = null;

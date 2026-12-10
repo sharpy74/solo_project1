@@ -419,7 +419,10 @@ public static partial class CommandSystem
 
     private static void OnReleaseDelayedPauseHandle(DelayedPauseHandle handle)
     {
-        SetResumeInternal();
+        if (handle.Status == DelayedPauseHandle.OperationStatus.Invoked)
+        {
+            SetResumeInternal();
+        }
 
         DELAYED_PAUSE_HANDLES.Enqueue(handle);
         EXECUTED_PAUSE_IDENTIFIERS.Remove(handle.Identifier);
