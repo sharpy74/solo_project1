@@ -14,13 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
   m_GroupName: CommandData
   m_GUID: d9815271c15ed47449a5152c3e41e847
-  m_SerializeEntries:
-  - m_GUID: 1f9d3eedeb7874647b85f30569fdd45c
-    m_Address: Assets/ScriptableObects/CommandSystem/Samples/SampleCommandGraph_Data.asset
-    m_ReadOnly: 0
-    m_SerializedLabels:
-    - CommandData
-    FlaggedDuringContentUpdateRestriction: 0
+  m_SerializeEntries: []
   m_ReadOnly: 0
   m_Settings: {fileID: 11400000, guid: 9e0da4cb01b882740b8c086964429468, type: 2}
   m_SchemaSet:
