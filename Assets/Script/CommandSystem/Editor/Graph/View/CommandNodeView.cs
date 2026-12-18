@@ -31,6 +31,7 @@ public sealed class CommandNodeView : VisualElement
     public const string USS_BADGE_RUNNING = USS_BADGE + "--running";
 
     private readonly CommandPortView[] outputPorts;
+    private readonly string descriptionText;
     private readonly StringBuilder issueText = new StringBuilder(64);
     private readonly Label issueBadge;
     private readonly Label runningBadge;
@@ -60,6 +61,7 @@ public sealed class CommandNodeView : VisualElement
         NodeId = node.Id;
         CommandContext context = node.Context;
         IsMissing = context == null;
+        descriptionText = string.IsNullOrWhiteSpace(node.Description) ? string.Empty : "[설명] " + node.Description.Trim();
 
         AddToClassList(USS_CLASS);
         AddToClassList(GetCategoryClass(context));
@@ -122,6 +124,8 @@ public sealed class CommandNodeView : VisualElement
             outputPorts[i] = port;
             outputs.Add(port);
         }
+
+        UpdateTooltip();
     }
 
     /// <summary>범위 밖 포트(Missing 노드 또는 포트 수가 줄어든 노드)는 null.</summary>
@@ -174,7 +178,7 @@ public sealed class CommandNodeView : VisualElement
     {
         EnableInClassList(USS_ERROR, errorCount > 0);
         EnableInClassList(USS_WARNING, errorCount == 0 && warningCount > 0);
-        tooltip = issueText.ToString();
+        UpdateTooltip();
 
         // 헤더 배지: 오류가 있으면 오류 수(경고 수는 툴팁), 경고만 있으면 경고 수.
         bool hasIssue = errorCount > 0 || warningCount > 0;
@@ -182,6 +186,19 @@ public sealed class CommandNodeView : VisualElement
         issueBadge.EnableInClassList(USS_BADGE_ERROR, errorCount > 0);
         issueBadge.EnableInClassList(USS_BADGE_WARNING, errorCount == 0 && warningCount > 0);
         issueBadge.text = errorCount > 0 ? "오류 " + errorCount.ToString() : hasIssue ? "경고 " + warningCount.ToString() : string.Empty;
+    }
+
+    /// <summary>마우스를 올렸을 때 설명과 오류·경고를 함께 보여준다. 설명이 먼저 나온다.</summary>
+    private void UpdateTooltip()
+    {
+        if (descriptionText.Length > 0 && issueText.Length > 0)
+        {
+            tooltip = descriptionText + "\n\n" + issueText.ToString();
+        }
+        else
+        {
+            tooltip = descriptionText.Length > 0 ? descriptionText : issueText.ToString();
+        }
     }
 
     /// <summary>Play Mode 디버그: 이 노드에 머문 흐름 수를 표시한다. 0 이면 표시를 지운다.</summary>

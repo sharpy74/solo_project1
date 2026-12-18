@@ -11,6 +11,11 @@ public sealed class CommandGraphNode
     [SerializeField] private Vector2 position;
     [SerializeReference] private CommandContext context;
 
+#if UNITY_EDITOR
+    // 메모용이므로 이 파일이 플레이어 어셈블리에 들어가도 변수가 남지 않게 막는다.
+    [SerializeField] private string description = string.Empty;
+#endif
+
     public int Id => id;
     public CommandContext Context => context;
 
@@ -19,6 +24,15 @@ public sealed class CommandGraphNode
         get => position;
         set => position = value;
     }
+
+#if UNITY_EDITOR
+    /// <summary>노드 설명용 메모. 실행에는 쓰지 않으며 <see cref="CommandGraphData"/> 로 export 하지 않는다.</summary>
+    public string Description
+    {
+        get => description;
+        set => description = value;
+    }
+#endif
 
     public CommandGraphNode(int id, Vector2 position, CommandContext context)
     {

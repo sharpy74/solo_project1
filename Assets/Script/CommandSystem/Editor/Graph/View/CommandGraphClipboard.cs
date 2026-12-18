@@ -31,7 +31,7 @@ public static class CommandGraphClipboard
                 continue;
             }
 
-            payload.nodes.Add(new CommandGraphClipboardPayload.Entry { id = node.Id, position = node.Position, context = node.Context });
+            payload.nodes.Add(new CommandGraphClipboardPayload.Entry { id = node.Id, position = node.Position, context = node.Context, description = node.Description });
         }
 
         // 선택 범위 안의 연결만 복사한다(밖으로 나가거나 들어오는 연결은 제외).

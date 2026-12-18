@@ -5,6 +5,7 @@ using UnityEngine.UIElements;
 
 /// <summary>
 /// 선택 노드 인스펙터. 노드가 1개 선택되면 nodes[i].context 의 하위 필드를 PropertyField 로 표시한다(SerializedObject 바인딩, Undo 자동 기록).
+/// 설명(description)은 모든 노드에 같은 방식으로 표시하며, 명령 필드와 섞이지 않게 따로 둔다.
 /// 노드 인덱스·명령 인스턴스(managedReferenceId)가 바뀔 때만 다시 바인딩해, 값 입력 중 뷰가 재구성되어도 포커스가 유지된다.
 /// </summary>
 public sealed class CommandNodeInspector : VisualElement
@@ -12,10 +13,12 @@ public sealed class CommandNodeInspector : VisualElement
     public const string USS_CLASS = "command-node-inspector";
     public const string USS_TITLE = USS_CLASS + "__title";
     public const string USS_MESSAGE = USS_CLASS + "__message";
+    public const string USS_DESCRIPTION = USS_CLASS + "__description";
 
     private readonly Label title;
     private readonly Label message;
     private readonly VisualElement fields;
+    private readonly TextField descriptionField;
 
     private CommandGraph graph;
     private SerializedObject serializedObject;
@@ -41,6 +44,15 @@ public sealed class CommandNodeInspector : VisualElement
 
         fields = new VisualElement();
         Add(fields);
+
+        descriptionField = new TextField("Description")
+        {
+            multiline = true,
+            tooltip = "노드 설명용 메모. 그래프에서 노드에 마우스를 올리면 표시된다. 실행용 데이터에는 포함되지 않는다.",
+        };
+        descriptionField.AddToClassList(USS_DESCRIPTION);
+        descriptionField.style.display = DisplayStyle.None;
+        Add(descriptionField);
 
         style.display = DisplayStyle.None;
     }
@@ -114,6 +126,10 @@ public sealed class CommandNodeInspector : VisualElement
         boundReferenceId = context.managedReferenceId;
         fields.Clear();
 
+        // 설명은 Start 와 Missing 노드에도 쓸 수 있으므로 명령 종류를 확인하기 전에 바인딩한다.
+        descriptionField.BindProperty(serializedObject.FindProperty($"nodes.Array.data[{index}].description"));
+        descriptionField.style.display = DisplayStyle.Flex;
+
         object value = context.managedReferenceValue;
         if (value == null)
         {
@@ -158,6 +174,8 @@ public sealed class CommandNodeInspector : VisualElement
         boundIndex = -1;
         boundReferenceId = long.MinValue;
         fields.Clear();
+        descriptionField.Unbind();
+        descriptionField.style.display = DisplayStyle.None;
         message.style.display = DisplayStyle.None;
         title.text = string.Empty;
     }

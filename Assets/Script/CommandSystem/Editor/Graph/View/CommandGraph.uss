@@ -274,6 +274,16 @@
     color: rgb(170, 170, 170);
 }
 
+.command-node-inspector__description {
+    margin-top: 6px;
+}
+
+.command-node-inspector__description .unity-text-field__input {
+    min-height: 48px;
+    white-space: normal;
+    -unity-text-align: upper-left;
+}
+
 .managed-reference__children {
     margin-left: 15px;
 }

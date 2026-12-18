@@ -85,6 +85,7 @@ public sealed class CommandGraphEditModel
             }
 
             int newId = Graph.AddNode(entry.context, entry.position + offset);
+            Graph.FindNodeOrNull(newId).Description = entry.description;
             idMap.Add(entry.id, newId);
             newIds.Add(newId);
         }

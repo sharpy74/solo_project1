@@ -14,6 +14,9 @@ public sealed class CommandGraphClipboardPayload : ScriptableObject
         public int id;
         public Vector2 position;
         [SerializeReference] public CommandContext context;
+#if UNITY_EDITOR
+        public string description;
+#endif
     }
 
     public List<Entry> nodes = new List<Entry>(8);
