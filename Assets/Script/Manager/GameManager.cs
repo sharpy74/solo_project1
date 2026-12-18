@@ -91,7 +91,7 @@ public class GameManager : ManagerWithMono<GameManager>
     {
         Assert.IsTrue(updateableManagers.Contains(updateableManager), "updateableManager Not Contains");
 
-        updateableManagers.Add(updateableManager);
+        updateableManagers.Remove(updateableManager);
     }
 
     public override void ClearData()
