@@ -19,6 +19,13 @@ public sealed class CommandGraphAnalysis
         }
     }
 
+    private enum PairState
+    {
+        None,
+        InProgress,
+        Computed,
+    }
+
     public readonly CommandGraph graph;
     public readonly int nodeCount;
     public readonly Dictionary<int, int> indexById;
@@ -57,8 +64,7 @@ public sealed class CommandGraphAnalysis
     public readonly int floatVariableCount;
 
     private readonly List<CommandGraphIssue> issues;
-    private readonly bool[] pairComputed;
-    private readonly bool[] pairInProgress;
+    private readonly PairState[] pairStates;
 
     public CommandGraphAnalysis(CommandGraph graph, List<CommandGraphIssue> issues)
     {
@@ -128,8 +134,8 @@ public sealed class CommandGraphAnalysis
         parallelPairs = Fill(nodeCount, CommandGraphData.NO_TARGET);
         expectedArrivals = (int[])incomingEdgeCounts.Clone();
         inParallelRegion = new bool[nodeCount];
-        pairComputed = new bool[nodeCount];
-        pairInProgress = new bool[nodeCount];
+
+        pairStates = new PairState[nodeCount];
 
         for (int i = 0; i < nodeCount; i++)
         {
@@ -179,19 +185,19 @@ public sealed class CommandGraphAnalysis
     /// </summary>
     private int InferPair(int parallelIndex)
     {
-        if (pairComputed[parallelIndex])
+        if (pairStates[parallelIndex] == PairState.Computed)
         {
             return parallelPairs[parallelIndex];
         }
 
-        if (pairInProgress[parallelIndex])
+        if (pairStates[parallelIndex] == PairState.InProgress)
         {
             // 병렬 구간 안에서 자기 자신(또는 바깥 Parallel)으로 되돌아오는 순환
             issues.Add(CommandGraphIssue.Error(NodeId(parallelIndex), "Parallel 구간 안에서 같은 Parallel 로 되돌아오는 순환이 있습니다."));
             return CommandGraphData.NO_TARGET;
         }
 
-        pairInProgress[parallelIndex] = true;
+        pairStates[parallelIndex] = PairState.InProgress;
 
         HashSet<int> allJoins = new HashSet<int>();
         int connectedBranchCount = 0;
@@ -242,8 +248,7 @@ public sealed class CommandGraphAnalysis
         }
 
         parallelPairs[parallelIndex] = pair;
-        pairInProgress[parallelIndex] = false;
-        pairComputed[parallelIndex] = true;
+        pairStates[parallelIndex] = PairState.Computed;
         return pair;
     }
 
