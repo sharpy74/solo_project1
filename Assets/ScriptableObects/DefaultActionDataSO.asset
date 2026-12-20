@@ -27,10 +27,10 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 3e7b40c4ab9bceb4a959faf1a0e98ec6, type: 2}
   runDelay: 0
   icon:
-    m_AssetGUID: e55d4f9d5a6f8854cbc85bc8ec70822e
+    m_AssetGUID: 
     m_SubObjectName: 
     m_SubObjectType: 
     m_SubObjectGUID: 
     m_EditorAssetChanged: 0
-    assetName: Icon/34.png
+    assetName: 
   _afterActionSO: {fileID: 0}
