@@ -13,7 +13,7 @@ using UnityEngine.UI;
 /// 하위 클래스는 On~ 훅만 override 하고, 공개 메서드(Open/Close)는 override 하지 않는다.
 /// </summary>
 [RequireComponent(typeof(Canvas), typeof(CanvasGroup))]
-public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
+public abstract class UIWindowBase : MonoBehaviour
 {
     // 필수 참조. 누락 시 Initialize 에서 Assert 로 검출한다.
     [Header("Window")]
@@ -379,8 +379,4 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         safeArea = GetComponentInChildren<SafeArea>(true);
         transition = GetComponent<UIWindowTransition>();
     }
-
-    public bool Equals(UIWindowBase other) => other is not null && InstanceID == other.InstanceID;
-    public override bool Equals(object obj) => Equals(obj as UIWindowBase);
-    public override int GetHashCode() => InstanceID;
 }
