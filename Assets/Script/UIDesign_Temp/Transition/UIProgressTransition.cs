@@ -31,6 +31,9 @@ public abstract class UIProgressTransition : UIWindowTransition
             return;
         }
 
+        // 첫 프레임을 기다리는 동안 창이 완전히 보이는 상태로 그려지지 않도록 현재 진행도를 즉시 반영한다.
+        SetProgress(progress);
+
         float speed = 1f / duration;
         while (progress != target)
         {

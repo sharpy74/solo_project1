@@ -59,6 +59,7 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         Debug.Assert(canvas != null, $"{name} : Canvas 미지정");
         Debug.Assert(canvasGroup != null, $"{name} : CanvasGroup 미지정");
         Debug.Assert(safeArea != null, $"{name} : SafeArea 미지정");
+        Debug.Assert(canvas.isActiveAndEnabled, $"{name} : Canvas 가 꺼져 있으면 정렬 순서가 적용되지 않음");
 
         InstanceID = instanceID;
         WindowType = GetType();
@@ -333,11 +334,13 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
     #region View - private
 
-    // GameObject.SetActive 대신 Canvas.enabled 를 토글해 재표시 시 레이아웃/메시 리빌드 비용을 피한다.
-    // 알파(페이드)는 전환 연출(UIWindowTransition)의 영역이므로 여기서는 건드리지 않는다.
+    // Canvas 는 끄지 않고 루트 CanvasGroup 의 alpha 로 숨긴다. alpha 가 0 이면 드로우콜에서 제외된다.
+    //  - 꺼진 Canvas 에서는 overrideSorting 설정이 무시되어 열기 전에 지정한 정렬 순서가 사라진다.
+    //  - Canvas 를 다시 켜면 하위 Graphic 전체의 머티리얼이 갱신되어 열고 닫는 비용이 커진다.
+    // 페이드 연출이 같은 CanvasGroup 을 써도 PlayOpen 이 시작 즉시 자신의 값을 덮어쓰므로 충돌하지 않는다.
     private void Show()
     {
-        canvas.enabled = true;
+        canvasGroup.alpha = 1f;
         if (raycaster != null)
         {
             raycaster.enabled = true;
@@ -347,7 +350,7 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     private void Hide()
     {
         SetInteractable(false);
-        canvas.enabled = false;
+        canvasGroup.alpha = 0f;
         if (raycaster != null)
         {
             raycaster.enabled = false;
