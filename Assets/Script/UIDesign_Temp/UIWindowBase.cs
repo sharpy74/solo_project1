@@ -10,7 +10,6 @@ using UnityEngine.UI;
 ///  - 보이기/입력 제어     : UIWindowView
 ///  - SafeArea 등록/해제    : UIWindowSafeAreaBinder
 ///  - 열기/닫기 연출       : UIWindowTransition (선택)
-///  - 하위 요소 통지        : UIWindowElement
 ///  - 창 간 중첩/정렬/우선순위 : 범위 밖. IUIWindowOwner 를 구현한 별도 클래스가 담당한다.
 ///
 /// 하위 클래스는 On~ 훅만 override 하고, 공개 메서드(Open/Close)는 override 하지 않는다.
@@ -18,18 +17,17 @@ using UnityEngine.UI;
 [RequireComponent(typeof(Canvas), typeof(CanvasGroup))]
 public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 {
-    // 필수 참조. 누락 시 UIWindowView 생성자에서 Assert 로 검출한다.
+    // 필수 참조. 누락 시 UIWindowView, UIWindowSafeAreaBinder 생성자에서 Assert 로 검출한다.
     [Header("Window")]
     [SerializeField] private Canvas canvas;
     [SerializeField] private CanvasGroup canvasGroup;
+    [SerializeField] private SafeArea safeArea;
 
     // 선택 참조. 비워 두는 것(null)이 의도된 유효 상태이므로 사용처에서 null 체크한다.
     //  - raycaster  : 입력을 받지 않는 창은 생략
-    //  - safeArea   : SafeArea 를 적용하지 않는 창은 생략
     //  - transition : 연출 없이 즉시 열고 닫는 창은 생략
     [Header("Optional")]
     [SerializeField] private GraphicRaycaster raycaster;
-    [SerializeField] private SafeArea safeArea;
     [SerializeField] private UIWindowTransition transition;
 
     public int InstanceID { get; private set; }
@@ -50,7 +48,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     private IUIWindowOwner owner;
     private UIWindowView view;
     private UIWindowSafeAreaBinder safeAreaBinder;
-    private UIWindowElement[] elements;
 
     // 지연 생성하고 전환이 취소되면 null 로 비운다(의도된 상태).
     private CancellationTokenSource transitionCts;
@@ -70,7 +67,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
         view = new UIWindowView(canvas, canvasGroup, raycaster);
         safeAreaBinder = new UIWindowSafeAreaBinder(safeArea);
-        elements = GetComponentsInChildren<UIWindowElement>(true);
 
         State = UIWindowState.Closed;
         view.Hide();
@@ -82,11 +78,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         IsInitialized = true;
 
         OnInitialize();
-        int elementCount = elements.Length;
-        for (int i = 0; i < elementCount; i++)
-        {
-            elements[i].InitializeElement(this);
-        }
     }
 
     /// <summary>연출을 포함해 연다.</summary>
@@ -216,7 +207,7 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         view.SetSortingOrder(sortingOrder);
     }
 
-    /// <summary>파기 직전 1회. 소유자가 Destroy 전에 호출한다. (누락 시 OnDestroy 에서 보정)</summary>
+    /// <summary>파기 직전 1회. 창을 사용하는 쪽이 Destroy(씬 전환 포함) 전에 직접 호출해야 한다. OnDestroy 에서는 호출하지 않는다.</summary>
     public void Release()
     {
         if (IsInitialized == false || isReleased)
@@ -227,11 +218,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         CloseImmediate();
         CancelTransition();
 
-        int elementCount = elements.Length;
-        for (int i = 0; i < elementCount; i++)
-        {
-            elements[i].OnWindowRelease();
-        }
         OnRelease();
 
         Opened = null;
@@ -247,16 +233,16 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     /// <summary>생성 후 1회. 버튼 리스너 등록, 하위 참조 캐싱.</summary>
     protected virtual void OnInitialize() { }
 
-    /// <summary>열기 시작. 화면에 보이기 시작했지만 입력은 막힌 상태. 표시 데이터 갱신 시점.</summary>
+    /// <summary>열기 시작. 화면에 보이기 시작했지만 입력은 막힌 상태. 표시 데이터 갱신, 외부 이벤트 구독 시점. (구독 해제는 OnClose)</summary>
     protected virtual void OnOpen() { }
 
     /// <summary>열기 연출 완료. 입력 가능.</summary>
     protected virtual void OnOpened() { }
 
-    /// <summary>닫기 시작. 입력이 막힌 상태.</summary>
+    /// <summary>닫기 시작. 입력이 막힌 상태. OnOpen 과 항상 짝이 맞으므로 외부 이벤트 구독은 여기서 해제한다.</summary>
     protected virtual void OnClose() { }
 
-    /// <summary>완전히 닫힘. 외부 이벤트 구독 해제, 진행 중 작업 정리.</summary>
+    /// <summary>완전히 닫힘. 닫는 도중 다시 열리면 호출되지 않으므로 OnOpen 과 짝을 이루는 정리는 OnClose 에서 한다.</summary>
     protected virtual void OnClosed() { }
 
     /// <summary>파기 직전 1회.</summary>
@@ -278,11 +264,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         safeAreaBinder.Register();
 
         OnOpen();
-        int elementCount = elements.Length;
-        for (int i = 0; i < elementCount; i++)
-        {
-            elements[i].OnWindowOpen();
-        }
 
         // 훅 내부에서 Close 가 호출된 경우
         return State == UIWindowState.Opening;
@@ -294,11 +275,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         view.SetInteractable(true);
 
         OnOpened();
-        int elementCount = elements.Length;
-        for (int i = 0; i < elementCount; i++)
-        {
-            elements[i].OnWindowOpened();
-        }
         Opened?.Invoke(this);
     }
 
@@ -308,13 +284,10 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
         State = UIWindowState.Closing;
         view.SetInteractable(false);
+        // 닫는 도중 다시 열려도 BeginOpen 의 Register 와 짝이 맞도록 닫기 시작 시점에 해제한다.
+        safeAreaBinder.Unregister();
 
         OnClose();
-        int elementCount = elements.Length;
-        for (int i = 0; i < elementCount; i++)
-        {
-            elements[i].OnWindowClose();
-        }
 
         // 훅 내부에서 Open 이 호출된 경우
         return State == UIWindowState.Closing;
@@ -324,14 +297,8 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     {
         State = UIWindowState.Closed;
         view.Hide();
-        safeAreaBinder.Unregister();
 
         OnClosed();
-        int elementCount = elements.Length;
-        for (int i = 0; i < elementCount; i++)
-        {
-            elements[i].OnWindowClosed();
-        }
         Closed?.Invoke(this);
     }
 
@@ -365,12 +332,12 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
     #endregion
 
+    // 호출 시점을 보장할 수 없으므로 창 정리(Release)는 하지 않고, 진행 중인 연출의 취소와 CTS 해제만 한다.
     protected virtual void OnDestroy()
     {
-        Release();
-
         if (transitionCts != null)
         {
+            transitionCts.Cancel();
             transitionCts.Dispose();
             transitionCts = null;
         }

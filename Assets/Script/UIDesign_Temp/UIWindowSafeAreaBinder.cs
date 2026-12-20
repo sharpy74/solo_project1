@@ -1,40 +1,33 @@
 using UnityEngine;
 
 /// <summary>
-/// 기존 SafeArea 를 창의 보이기 상태에 맞춰 SafeAreaController 에 등록/해제한다.
-/// 기존 UIBase 는 VisibleUI/InvisibleUI 가 반복 호출되면 같은 SafeArea 가 중복 등록되고,
-/// SafeArea 가 지정되지 않은 창에서는 NullReferenceException 이 발생했다.
-/// 등록 상태를 여기서 추적해 두 문제를 막는다. (SafeArea 클래스 자체는 그대로 재사용)
+/// 기존 SafeArea 를 창의 열기/닫기에 맞춰 SafeAreaController 에 등록/해제한다. (SafeArea 클래스 자체는 그대로 재사용)
+/// SafeArea 는 모든 플랫폼에서 필수 참조이며, 누락 시 생성자에서 Assert 로 검출한다.
+/// Register/Unregister 는 반드시 번갈아 호출해야 하며, 중복 호출은 잘못된 사용으로 보고 Assert 로 검출한다.
 /// </summary>
 public class UIWindowSafeAreaBinder
 {
-    // 선택 참조. SafeArea 를 적용하지 않는 창은 null(의도된 상태)이며, 이 경우 등록/해제를 건너뛴다.
     private readonly SafeArea safeArea;
     private bool isRegistered;
 
     public UIWindowSafeAreaBinder(SafeArea safeArea)
     {
+        Debug.Assert(safeArea != null, "SafeArea 가 반드시 지정되어야 함");
+
         this.safeArea = safeArea;
     }
 
     public void Register()
     {
-        if (safeArea == null || isRegistered)
-        {
-            return;
-        }
+        Debug.Assert(isRegistered == false, "SafeArea 중복 등록");
+        isRegistered = true;
 
         safeArea.OnVisible();
-        isRegistered = true;
     }
 
     public void Unregister()
     {
-        if (safeArea == null || isRegistered == false)
-        {
-            return;
-        }
-
+        Debug.Assert(isRegistered, "등록되지 않은 SafeArea 해제");
         isRegistered = false;
 
         // 창은 SceneInstance 가 살아 있는 동안 닫혀야 한다. (씬 전환 시에는 SceneInstance.Release 전에 창을 정리할 것)
