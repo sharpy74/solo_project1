@@ -14,13 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
   m_GroupName: IngameSprite
   m_GUID: 4e8a53fa13f80204e81cf1f1a3cc7b31
-  m_SerializeEntries:
-  - m_GUID: 44e45c15f08f28d489a63297e39accff
-    m_Address: Icon
-    m_ReadOnly: 0
-    m_SerializedLabels:
-    - IngameSprite
-    FlaggedDuringContentUpdateRestriction: 0
+  m_SerializeEntries: []
   m_ReadOnly: 0
   m_Settings: {fileID: 11400000, guid: 9e0da4cb01b882740b8c086964429468, type: 2}
   m_SchemaSet:
