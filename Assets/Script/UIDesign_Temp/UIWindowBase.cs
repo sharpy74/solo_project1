@@ -231,13 +231,13 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     /// <summary>생성 후 1회. 버튼 리스너 등록, 하위 참조 캐싱.</summary>
     protected virtual void OnInitialize() { }
 
-    /// <summary>열기 시작. 화면에 보이기 시작했지만 입력은 막힌 상태. 표시 데이터 갱신, 외부 이벤트 구독 시점. (구독 해제는 OnClose)</summary>
+    /// <summary>열기 시작. 화면에 보이기 시작하는 시점. 표시 데이터 갱신, 외부 이벤트 구독 시점. (구독 해제는 OnClose)</summary>
     protected virtual void OnOpen() { }
 
-    /// <summary>열기 연출 완료. 입력 가능.</summary>
+    /// <summary>열기 연출 완료.</summary>
     protected virtual void OnOpened() { }
 
-    /// <summary>닫기 시작. 입력이 막힌 상태. OnOpen 과 항상 짝이 맞으므로 외부 이벤트 구독은 여기서 해제한다.</summary>
+    /// <summary>닫기 시작. OnOpen 과 항상 짝이 맞으므로 외부 이벤트 구독은 여기서 해제한다.</summary>
     protected virtual void OnClose() { }
 
     /// <summary>완전히 닫힘. 닫는 도중 다시 열리면 호출되지 않으므로 OnOpen 과 짝을 이루는 정리는 OnClose 에서 한다.</summary>
@@ -258,7 +258,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
         State = UIWindowState.Opening;
         Show();
-        SetInteractable(false);
         safeArea.OnVisible();
 
         OnOpen();
@@ -270,7 +269,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     private void CompleteOpen()
     {
         State = UIWindowState.Opened;
-        SetInteractable(true);
 
         OnOpened();
         Opened?.Invoke(this);
@@ -281,7 +279,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         CancelTransition();
 
         State = UIWindowState.Closing;
-        SetInteractable(false);
         // 닫는 도중 다시 열려도 BeginOpen 의 등록과 짝이 맞도록 닫기 시작 시점에 해제한다.
         // 창은 SceneInstance 가 살아 있는 동안 닫혀야 한다. (씬 전환 시에는 SceneInstance.Release 전에 창을 정리할 것)
         Debug.Assert(GameManager.Instance.SceneInstance() != null, "SceneInstance 해제 이후 SafeArea 해제 시도");
@@ -337,10 +334,14 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     // Canvas 는 끄지 않고 루트 CanvasGroup 의 alpha 로 숨긴다. alpha 가 0 이면 드로우콜에서 제외된다.
     //  - 꺼진 Canvas 에서는 overrideSorting 설정이 무시되어 열기 전에 지정한 정렬 순서가 사라진다.
     //  - Canvas 를 다시 켜면 하위 Graphic 전체의 머티리얼이 갱신되어 열고 닫는 비용이 커진다.
+    // 연출 중에도 창 내부 입력은 막지 않는다. (interactable 을 끄면 Button 등이 Disabled Color 로 바뀌어 보인다)
+    // 연출 중에 실행되면 안 되는 처리는 State 가 Opened 인지 확인한다.
     // 페이드 연출이 같은 CanvasGroup 을 써도 PlayOpen 이 시작 즉시 자신의 값을 덮어쓰므로 충돌하지 않는다.
     private void Show()
     {
         canvasGroup.alpha = 1f;
+        // 연출 중에도 터치가 뒤쪽 UI 로 통과하지 않도록 보이는 동안은 계속 막는다.
+        canvasGroup.blocksRaycasts = true;
         if (raycaster != null)
         {
             raycaster.enabled = true;
@@ -349,19 +350,12 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
     private void Hide()
     {
-        SetInteractable(false);
         canvasGroup.alpha = 0f;
+        canvasGroup.blocksRaycasts = false;
         if (raycaster != null)
         {
             raycaster.enabled = false;
         }
-    }
-
-    // 전환 연출 중에는 false 로 두어 중복 입력을 막는다.
-    private void SetInteractable(bool interactable)
-    {
-        canvasGroup.interactable = interactable;
-        canvasGroup.blocksRaycasts = interactable;
     }
 
     #endregion
