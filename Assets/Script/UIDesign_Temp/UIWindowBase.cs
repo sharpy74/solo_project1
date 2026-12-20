@@ -6,9 +6,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// UGUI 창 하나의 베이스.
-/// 역할: 창 라이프사이클(Initialize → Open → Close → Release)의 순서와 상태 전이만 책임진다.
-///  - 보이기/입력 제어     : UIWindowView
-///  - SafeArea 등록/해제    : UIWindowSafeAreaBinder
+/// 역할: 창 라이프사이클(Initialize → Open → Close → Release)의 순서와 상태 전이, 보이기/입력 제어, SafeArea 등록/해제를 책임진다.
 ///  - 열기/닫기 연출       : UIWindowTransition (선택)
 ///  - 창 간 중첩/정렬/우선순위 : 범위 밖. IUIWindowOwner 를 구현한 별도 클래스가 담당한다.
 ///
@@ -17,7 +15,7 @@ using UnityEngine.UI;
 [RequireComponent(typeof(Canvas), typeof(CanvasGroup))]
 public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 {
-    // 필수 참조. 누락 시 UIWindowView, UIWindowSafeAreaBinder 생성자에서 Assert 로 검출한다.
+    // 필수 참조. 누락 시 Initialize 에서 Assert 로 검출한다.
     [Header("Window")]
     [SerializeField] private Canvas canvas;
     [SerializeField] private CanvasGroup canvasGroup;
@@ -37,7 +35,7 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
     /// <summary>열리는 중이거나 열려 있음. (중첩 관리 클래스에서 "활성 창" 판단용)</summary>
     public bool IsOpen => State == UIWindowState.Opening || State == UIWindowState.Opened;
-    public int SortingOrder => view.SortingOrder;
+    public int SortingOrder => canvas.sortingOrder;
 
     /// <summary>열기 연출까지 완료된 시점.</summary>
     public event Action<UIWindowBase> Opened;
@@ -46,8 +44,6 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
 
     // 단독 사용 창은 null(의도된 상태). Release 시에도 null 로 비운다.
     private IUIWindowOwner owner;
-    private UIWindowView view;
-    private UIWindowSafeAreaBinder safeAreaBinder;
 
     // 지연 생성하고 전환이 취소되면 null 로 비운다(의도된 상태).
     private CancellationTokenSource transitionCts;
@@ -60,16 +56,16 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     public void Initialize(int instanceID, IUIWindowOwner owner)
     {
         Debug.Assert(IsInitialized == false, $"{name} : Initialize 중복 호출");
+        Debug.Assert(canvas != null, $"{name} : Canvas 미지정");
+        Debug.Assert(canvasGroup != null, $"{name} : CanvasGroup 미지정");
+        Debug.Assert(safeArea != null, $"{name} : SafeArea 미지정");
 
         InstanceID = instanceID;
         WindowType = GetType();
         this.owner = owner;
 
-        view = new UIWindowView(canvas, canvasGroup, raycaster);
-        safeAreaBinder = new UIWindowSafeAreaBinder(safeArea);
-
         State = UIWindowState.Closed;
-        view.Hide();
+        Hide();
         if (transition != null)
         {
             transition.SetClosedImmediate();
@@ -201,10 +197,11 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         }
     }
 
-    /// <summary>창 간 정렬 순서는 외부에서 결정한다.</summary>
+    /// <summary>창 간 정렬 순서는 외부(중첩 관리 클래스)가 결정하고, 창은 값만 적용한다.</summary>
     public void SetSortingOrder(int sortingOrder)
     {
-        view.SetSortingOrder(sortingOrder);
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = sortingOrder;
     }
 
     /// <summary>파기 직전 1회. 창을 사용하는 쪽이 Destroy(씬 전환 포함) 전에 직접 호출해야 한다. OnDestroy 에서는 호출하지 않는다.</summary>
@@ -259,9 +256,9 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         CancelTransition();
 
         State = UIWindowState.Opening;
-        view.Show();
-        view.SetInteractable(false);
-        safeAreaBinder.Register();
+        Show();
+        SetInteractable(false);
+        safeArea.OnVisible();
 
         OnOpen();
 
@@ -272,7 +269,7 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     private void CompleteOpen()
     {
         State = UIWindowState.Opened;
-        view.SetInteractable(true);
+        SetInteractable(true);
 
         OnOpened();
         Opened?.Invoke(this);
@@ -283,9 +280,11 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         CancelTransition();
 
         State = UIWindowState.Closing;
-        view.SetInteractable(false);
-        // 닫는 도중 다시 열려도 BeginOpen 의 Register 와 짝이 맞도록 닫기 시작 시점에 해제한다.
-        safeAreaBinder.Unregister();
+        SetInteractable(false);
+        // 닫는 도중 다시 열려도 BeginOpen 의 등록과 짝이 맞도록 닫기 시작 시점에 해제한다.
+        // 창은 SceneInstance 가 살아 있는 동안 닫혀야 한다. (씬 전환 시에는 SceneInstance.Release 전에 창을 정리할 것)
+        Debug.Assert(GameManager.Instance.SceneInstance() != null, "SceneInstance 해제 이후 SafeArea 해제 시도");
+        safeArea.OnInvisible();
 
         OnClose();
 
@@ -296,7 +295,7 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
     private void CompleteClose()
     {
         State = UIWindowState.Closed;
-        view.Hide();
+        Hide();
 
         OnClosed();
         Closed?.Invoke(this);
@@ -328,6 +327,38 @@ public abstract class UIWindowBase : MonoBehaviour, IEquatable<UIWindowBase>
         transitionCts.Cancel();
         transitionCts.Dispose();
         transitionCts = null;
+    }
+
+    #endregion
+
+    #region View - private
+
+    // GameObject.SetActive 대신 Canvas.enabled 를 토글해 재표시 시 레이아웃/메시 리빌드 비용을 피한다.
+    // 알파(페이드)는 전환 연출(UIWindowTransition)의 영역이므로 여기서는 건드리지 않는다.
+    private void Show()
+    {
+        canvas.enabled = true;
+        if (raycaster != null)
+        {
+            raycaster.enabled = true;
+        }
+    }
+
+    private void Hide()
+    {
+        SetInteractable(false);
+        canvas.enabled = false;
+        if (raycaster != null)
+        {
+            raycaster.enabled = false;
+        }
+    }
+
+    // 전환 연출 중에는 false 로 두어 중복 입력을 막는다.
+    private void SetInteractable(bool interactable)
+    {
+        canvasGroup.interactable = interactable;
+        canvasGroup.blocksRaycasts = interactable;
     }
 
     #endregion

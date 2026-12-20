@@ -400,7 +400,7 @@
   - 닫은 뒤 `sequenceDisplayUI` 를 null 로 되돌리지 않아 다음 대기 UI 가 표시되지 않는다.
   - `cachedUis.TryGetValue` 실패 시 null 리스트에 `Add` 한다.
 - `UIBaseComparer`: 우선순위만 비교해 같은 우선순위의 순서가 보장되지 않는다.
-- `UIBase.VisibleUI` / `InvisibleUI`: SafeArea 미지정 시 NRE 가 나고, 반복 호출 시 중복 등록된다. 신규 `Assets/Script/UIDesign_Temp/` 의 `UIWindowSafeAreaBinder` 에서는 해결했다.
+- `UIBase.VisibleUI` / `InvisibleUI`: SafeArea 미지정 시 NRE 가 나고, 반복 호출 시 중복 등록된다. 신규 `Assets/Script/UIDesign_Temp/` 의 `UIWindowBase` 에서는 해결했다.
 
 ## 12. 검증 계획
 - 컴파일: `unity command script recompile` → `recompile_status` 가 completed, `console status` 의 consoleErrors 가 0.
