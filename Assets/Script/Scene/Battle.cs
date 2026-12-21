@@ -37,8 +37,7 @@ public class Battle : SceneInstance
     {
         GameTime.SetGameSpeed(1.0f);
 
-        HUD hud = UIController.ShowInstant<HUD>();
-        hud.Init();
+        HUD hud = UIController.OpenOrNull<HUD>();
 
         {
             Player player = Entity.FindBattleUnitOrNull(BattleUnitType.Player) as Player;

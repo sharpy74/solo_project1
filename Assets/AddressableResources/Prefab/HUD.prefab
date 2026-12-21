@@ -1048,6 +1048,9 @@ MonoBehaviour:
   canvas: {fileID: 1668456988950930973}
   canvasGroup: {fileID: 473354423257758452}
   safeArea: {fileID: 4667999635859861718}
+  defaultLayer: 0
+  raycaster: {fileID: 5831618223216956718}
+  transition: {fileID: 0}
   joyStick: {fileID: 4892126702803672762}
   actionBtns:
   - {fileID: 6114085699629921669}
