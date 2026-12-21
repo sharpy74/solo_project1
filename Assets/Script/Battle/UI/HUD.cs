@@ -2,7 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-public class HUD : UIBase
+public class HUD : UIWindowBase
 {
     [SerializeField]
     private Joystick joyStick;
@@ -12,7 +12,7 @@ public class HUD : UIBase
 
     private Player player;
 
-    public void Init()
+    protected override void OnInitialize()
     {
         joyStick.OnUpdateDirection += UpdatePlayerMoveDirection;
     }

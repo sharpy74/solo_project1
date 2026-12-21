@@ -20,6 +20,8 @@ public abstract class UIWindowBase : MonoBehaviour
     [SerializeField] private Canvas canvas;
     [SerializeField] private CanvasGroup canvasGroup;
     [SerializeField] private SafeArea safeArea;
+    // 프리팹마다 정하는 기본 층. 여는 쪽이 층을 지정하지 않으면 이 값을 쓴다.
+    [SerializeField] private UIWindowLayer defaultLayer = UIWindowLayer.Popup;
 
     // 선택 참조. 비워 두는 것(null)이 의도된 유효 상태이므로 사용처에서 null 체크한다.
     //  - raycaster  : 입력을 받지 않는 창은 생략
@@ -36,6 +38,9 @@ public abstract class UIWindowBase : MonoBehaviour
     /// <summary>열리는 중이거나 열려 있음. (중첩 관리 클래스에서 "활성 창" 판단용)</summary>
     public bool IsOpen => State == UIWindowState.Opening || State == UIWindowState.Opened;
     public int SortingOrder => canvas.sortingOrder;
+    public UIWindowLayer DefaultLayer => defaultLayer;
+    /// <summary>현재 열린 층. 열 때마다 UIController 가 정한다.</summary>
+    public UIWindowLayer Layer { get; private set; }
 
     /// <summary>열기 연출까지 완료된 시점.</summary>
     public event Action<UIWindowBase> Opened;
@@ -198,9 +203,10 @@ public abstract class UIWindowBase : MonoBehaviour
         }
     }
 
-    /// <summary>창 간 정렬 순서는 외부(중첩 관리 클래스)가 결정하고, 창은 값만 적용한다.</summary>
-    public void SetSortingOrder(int sortingOrder)
+    /// <summary>창 간 층과 정렬 순서는 외부(UIController)가 결정하고, 창은 값만 적용한다.</summary>
+    public void SetSorting(UIWindowLayer layer, int sortingOrder)
     {
+        Layer = layer;
         canvas.overrideSorting = true;
         canvas.sortingOrder = sortingOrder;
     }

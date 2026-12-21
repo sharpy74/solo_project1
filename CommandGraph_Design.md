@@ -393,14 +393,17 @@
   - `CommandSystem.RegisterDelayedPause` 가 같은 identifier 로 두 번 호출되면 `Dictionary.Add` 에서 `ArgumentException` 이 난다.
   - `CommandSystem.cs` 에 `ENABLE_UNITASK` 블록 안팎으로 `using` 이 중복되어 있다(무해). 미사용 `using UnityEngine.Identifiers` 도 있다.
 
-## 11-1. 참고: 같은 세션에서 발견한 다른 시스템 버그 (CommandSystem 과 무관, 미수정)
-- `Assets/Script/UIBase/UIBase.cs` `ResetVariables`: `SequenceID = SequenceID;` 로 자기 자신을 대입해 `sequenceID` 인자가 반영되지 않는다.
-- `Assets/Script/UIBase/UIController.cs` `CloseUI`
-  - `sequenceDisplayUI` 가 null 일 때 NRE 가 난다.
-  - 닫은 뒤 `sequenceDisplayUI` 를 null 로 되돌리지 않아 다음 대기 UI 가 표시되지 않는다.
-  - `cachedUis.TryGetValue` 실패 시 null 리스트에 `Add` 한다.
-- `UIBaseComparer`: 우선순위만 비교해 같은 우선순위의 순서가 보장되지 않는다.
-- `UIBase.VisibleUI` / `InvisibleUI`: SafeArea 미지정 시 NRE 가 나고, 반복 호출 시 중복 등록된다. 신규 `Assets/Script/UIDesign_Temp/` 의 `UIWindowBase` 에서는 해결했다.
+## 11-1. 참고: 같은 세션에서 발견한 다른 시스템 버그 (CommandSystem 과 무관)
+2026-12-21 `UIBase` 를 `UIWindowBase` / 새 `UIController` 로 교체하면서 아래 버그는 모두 해결됐다.
+- `UIBase.ResetVariables`: `SequenceID = SequenceID;` 로 자기 자신을 대입했다. → `UIBase` 삭제, 대기열 순번은 `UIWindowRequest.SequenceID` 가 담당.
+- `UIController.CloseUI`
+  - `sequenceDisplayUI` 가 null 일 때 NRE 가 났다.
+  - 닫은 뒤 `sequenceDisplayUI` 를 null 로 되돌리지 않아 다음 대기 UI 가 표시되지 않았다.
+  - `cachedUis.TryGetValue` 실패 시 null 리스트에 `Add` 했다.
+  - → `UIController` 를 다시 작성. 창의 `Closed` 이벤트에서 목록을 정리하고 다음 요청을 연다.
+- `UIBaseComparer`: 우선순위만 비교해 같은 우선순위의 순서가 보장되지 않았다. → `UIWindowRequestComparer` 가 우선순위 다음 순번을 비교.
+- `UIBase.VisibleUI` / `InvisibleUI`: SafeArea 미지정 시 NRE 가 나고, 반복 호출 시 중복 등록됐다. → `UIWindowBase` 가 SafeArea 를 필수로 검사하고 열기/닫기 시작 시점에 한 번씩 등록/해제.
+- 함께 발견: `PriorityQueue.heap` 을 생성하지 않아 `UIController.Show` 가 NRE 가 났다. → `heap` 생성.
 
 ## 12. 검증 계획
 - 컴파일: `unity command script recompile` → `recompile_status` 가 completed, `console status` 의 consoleErrors 가 0.
