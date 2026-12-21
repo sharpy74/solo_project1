@@ -366,7 +366,6 @@ public abstract class UIWindowBase : MonoBehaviour
 
     #endregion
 
-    // 호출 시점을 보장할 수 없으므로 창 정리(Release)는 하지 않고, 진행 중인 연출의 취소와 CTS 해제만 한다.
     protected virtual void OnDestroy()
     {
         if (transitionCts != null)
