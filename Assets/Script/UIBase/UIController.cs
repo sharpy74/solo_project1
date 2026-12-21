@@ -13,7 +13,6 @@ public class UIController : MonoBehaviour, IUIWindowOwner
     public Camera Camera => cam;
     [SerializeField] private Transform uiRoot;
 
-    private readonly List<UIWindowBase> createdWindows = new List<UIWindowBase>(16);
     // 열린 순서. 마지막 원소가 가장 위에 있는 창이다.
     private readonly List<UIWindowBase> activeWindows = new List<UIWindowBase>(16);
     private readonly Dictionary<Type, Stack<UIWindowBase>> closedWindows = new Dictionary<Type, Stack<UIWindowBase>>(8);
@@ -81,19 +80,30 @@ public class UIController : MonoBehaviour, IUIWindowOwner
         waitingRequests.Clear();
         sequenceWindow = null;
 
-        int windowCount = createdWindows.Count;
-        for (int i = 0; i < windowCount; i++)
+        int activeCount = activeWindows.Count;
+        for (int i = 0; i < activeCount; i++)
         {
-            UIWindowBase window = createdWindows[i];
-            // 파기할 창이 재사용 목록에 들어가지 않도록 먼저 구독을 해제한다.
-            window.Closed -= OnWindowClosed;
-            window.Release();
-            AddressableBundleLoader.Instance.DestroyInstantiateObj(window.gameObject);
+            DestroyWindow(activeWindows[i]);
         }
-
-        createdWindows.Clear();
         activeWindows.Clear();
+
+        foreach (Stack<UIWindowBase> windows in closedWindows.Values)
+        {
+            while (windows.Count > 0)
+            {
+                UIWindowBase window = windows.Pop();
+                DestroyWindow(window);
+            }
+        }
         closedWindows.Clear();
+    }
+
+    private void DestroyWindow(UIWindowBase window)
+    {
+        // 파기할 창이 보관함에 다시 들어가지 않도록 먼저 구독을 해제한다.
+        window.Closed -= OnWindowClosed;
+        window.Release();
+        AddressableBundleLoader.Instance.DestroyInstantiateObj(window.gameObject);
     }
 
     private void EnqueueRequest(UIWindowRequest request)
@@ -178,13 +188,13 @@ public class UIController : MonoBehaviour, IUIWindowOwner
 
         window.Initialize(nextInstanceID++, this);
         window.Closed += OnWindowClosed;
-        createdWindows.Add(window);
         return window;
     }
 
     private void OnWindowClosed(UIWindowBase window)
     {
-        activeWindows.Remove(window);
+        bool removed = activeWindows.Remove(window);
+        Debug.Assert(removed, "열린 목록에 없는 창이 닫힘. UIController 를 거치지 않고 창을 열었는지 확인");
 
         if (closedWindows.TryGetValue(window.WindowType, out Stack<UIWindowBase> windows) == false)
         {
