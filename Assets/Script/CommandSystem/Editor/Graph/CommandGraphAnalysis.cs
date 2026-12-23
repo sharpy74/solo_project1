@@ -64,6 +64,12 @@ public sealed class CommandGraphAnalysis
     public readonly int intVariableCount;
     public readonly int floatVariableCount;
 
+    /// <summary>
+    /// 짝을 정하지 못해 이미 오류가 표시된 Join 인지(짝이 모호하거나 여러 Parallel 의 짝으로 추론됨).
+    /// 이 오류를 고치면 결과가 달라지므로 도착 검사를 하지 않는다.
+    /// </summary>
+    public readonly bool[] isPairUnresolved;
+
     private readonly List<CommandGraphIssue> issues;
     private readonly PairState[] pairStates;
 
@@ -141,6 +147,7 @@ public sealed class CommandGraphAnalysis
         parallelPairs = Fill(nodeCount, CommandGraphData.NO_TARGET);
         expectedArrivals = (int[])incomingEdgeCounts.Clone();
         inParallelRegion = new bool[nodeCount];
+        isPairUnresolved = new bool[nodeCount];
 
         pairStates = new PairState[nodeCount];
         reachesJoin = new bool[nodeCount];
@@ -157,6 +164,55 @@ public sealed class CommandGraphAnalysis
 
     public CommandContext Context(int index) => graph.Nodes[index].Context;
     public int NodeId(int index) => graph.Nodes[index].Id;
+
+    /// <summary>
+    /// 짝 Parallel 을 거치지 않고 Join 에 도착하는 길이 있는지.
+    /// 그런 흐름은 병렬 구간의 흐름이 아니라서 Join All 의 도착 수가 영원히 모이지 않는다.
+    /// 짝 Parallel 을 막아 둔 채로 진입 노드와 Join 의 다음 노드에서 출발해 Join 에 닿는지 본다.
+    /// </summary>
+    public bool CanReachJoinOutsidePair(int joinIndex)
+    {
+        Stack<int> stack = new Stack<int>(nodeCount);
+
+        // 디버깅용으로 병렬 구간 안의 노드를 진입 노드로 지정한 경우는 막지 않는다. 빌드에는 Start 진입만 허용된다.
+        if (entryIndex != CommandGraphData.NO_TARGET && !inParallelRegion[entryIndex])
+        {
+            stack.Push(entryIndex);
+        }
+
+        PushConnectedOutputs(joinIndex, stack);
+
+        bool[] visited = new bool[nodeCount];
+        visited[joinPairs[joinIndex]] = true;
+        while (stack.Count > 0)
+        {
+            int node = stack.Pop();
+            if (node == joinIndex)
+            {
+                return true;
+            }
+
+            if (!visited[node])
+            {
+                visited[node] = true;
+                PushConnectedOutputs(node, stack);
+            }
+        }
+
+        return false;
+    }
+
+    private void PushConnectedOutputs(int node, Stack<int> stack)
+    {
+        int[] targets = outputs[node];
+        for (int p = 0; p < targets.Length; p++)
+        {
+            if (targets[p] != CommandGraphData.NO_TARGET)
+            {
+                stack.Push(targets[p]);
+            }
+        }
+    }
 
     private void ComputeReachable()
     {
@@ -215,6 +271,7 @@ public sealed class CommandGraphAnalysis
         HashSet<int> allJoins = HashSetPool<int>.Get();
         int connectedBranchCount = 0;
         bool anyBranchMayEnd = false;
+        bool anyBranchNeverJoins = false;
         int[] ports = outputs[parallelIndex];
 
         using (HashSetPool<int>.Get(out HashSet<int> branchJoins))
@@ -228,7 +285,8 @@ public sealed class CommandGraphAnalysis
 
                 connectedBranchCount++;
                 bool mayEnd = ScanBranch(parallelIndex, ports[p], branchJoins);
-                anyBranchMayEnd |= mayEnd || branchJoins.Count == 0;
+                anyBranchMayEnd |= mayEnd;
+                anyBranchNeverJoins |= branchJoins.Count == 0;
                 allJoins.UnionWith(branchJoins);
 
                 branchJoins.Clear();
@@ -248,6 +306,7 @@ public sealed class CommandGraphAnalysis
             if (joinPairs[pair] != CommandGraphData.NO_TARGET)
             {
                 issues.Add(CommandGraphIssue.Error(NodeId(pair), $"Join 이 여러 Parallel(노드 {NodeId(joinPairs[pair])}, {NodeId(parallelIndex)})의 짝으로 추론됩니다."));
+                isPairUnresolved[pair] = true;
                 pair = CommandGraphData.NO_TARGET;
             }
             else
@@ -255,14 +314,26 @@ public sealed class CommandGraphAnalysis
                 joinPairs[pair] = parallelIndex;
                 expectedArrivals[pair] = connectedBranchCount;
 
-                if (anyBranchMayEnd && Context(pair) is Join join && join.Mode == CommandJoinMode.All)
+                if (Context(pair) is Join join && join.Mode == CommandJoinMode.All)
                 {
-                    issues.Add(CommandGraphIssue.Warning(NodeId(pair), "Join All 에 도착하지 않고 끝날 수 있는 Parallel 분기가 있습니다(데드락 가능). Join Any 또는 연결을 확인하세요."));
+                    if (anyBranchNeverJoins && reachable[parallelIndex])
+                    {
+                        issues.Add(CommandGraphIssue.Error(NodeId(pair), $"짝 Parallel(노드 {NodeId(parallelIndex)})에 이 Join All 에 도착할 수 없는 분기가 있어 Join 뒤로 진행하지 못합니다. 그 분기를 Join 에 연결하거나 Join Any 를 쓰세요."));
+                    }
+                    else if (anyBranchMayEnd)
+                    {
+                        // 두 조건을 모두 만족할 때만 진행하는 그래프처럼 의도한 구성일 수 있어 막지 않는다.
+                        issues.Add(CommandGraphIssue.Warning(NodeId(pair), "Join All 에 도착하지 않고 끝날 수 있는 Parallel 분기가 있습니다. 덜 모이면 Join 뒤는 실행되지 않고 그래프가 완료됩니다."));
+                    }
                 }
             }
         }
         else if (allJoins.Count > 1)
         {
+            foreach (int join in allJoins)
+            {
+                isPairUnresolved[join] = true;
+            }
             issues.Add(CommandGraphIssue.Error(NodeId(parallelIndex), $"Parallel 의 짝 Join 이 모호합니다(분기에서 처음 만나는 Join 이 {allJoins.Count}개). 병렬 구간 안에서는 합류용 Join 을 쓰지 말고, 모든 분기를 하나의 Join 으로 모으세요."));
         }
 

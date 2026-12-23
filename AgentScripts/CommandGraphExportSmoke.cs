@@ -131,6 +131,13 @@ public static class CommandGraphExportSmoke
         return result.issues.Any(issue => issue.severity == severity && issue.message.Contains(keyword));
     }
 
+    /// <summary>오류가 하나뿐이고, 그 오류가 지정한 노드에 지정한 내용으로 표시되는지.</summary>
+    private static bool HasOnlyError(CommandGraphValidationResult result, int nodeId, string keyword)
+    {
+        var errors = result.issues.Where(issue => issue.severity == CommandGraphIssueSeverity.Error).ToList();
+        return errors.Count == 1 && errors[0].nodeId == nodeId && errors[0].message.Contains(keyword);
+    }
+
     /// <summary>
     /// 검증 대상 그래프: Start → SetVariable(count=7) → SavePoint → Parallel(2) → [대기 자리 → Join] [SetVariable(count+=1) → Join]
     /// → Join All → Branch(count == 8) → True: End / False: 대기 자리(구분용)
@@ -359,7 +366,11 @@ public static class CommandGraphExportSmoke
             g.EntryNodeId = branch;
             g.Connect(branch, 0, join); g.Connect(branch, 1, join);
             var r = CommandGraphValidator.Validate(g);
-            Check("V8. 짝 없는 Join All 합류 → 경고", HasIssue(r, CommandGraphIssueSeverity.Warning, "Join All") && !r.HasError, r.ToReport());
+            Check("V8. Branch 의 두 길을 Join All 로 합류 → 오류 (BUG-09 가)", HasOnlyError(r, join, "짝 Parallel 이 없어"), r.ToReport());
+
+            Set((Join)g.Nodes[g.FindNodeIndex(join)].Context, "mode", CommandJoinMode.Any);
+            r = CommandGraphValidator.Validate(g);
+            Check("V8-1. 같은 그래프를 Join Any 로 바꾸면 오류 없음", !r.HasError, r.ToReport());
         }
         {
             CommandGraph g = NewGraph(91109);
@@ -371,7 +382,91 @@ public static class CommandGraphExportSmoke
             g.Connect(par, 0, branch); g.Connect(par, 1, join);
             g.Connect(branch, 0, join); g.Connect(branch, 1, end);
             var r = CommandGraphValidator.Validate(g);
-            Check("V9. Join All 미도착 가능 분기 → 데드락 경고", HasIssue(r, CommandGraphIssueSeverity.Warning, "데드락") && !r.HasError, r.ToReport());
+            Check("V9. 갈래가 조건에 따라 End 로 빠지는 Join All(AND 구성) → 경고만", HasIssue(r, CommandGraphIssueSeverity.Warning, "도착하지 않고 끝날 수 있는") && !r.HasError, r.ToReport());
+        }
+        {
+            // Branch True → Parallel → Join All, Branch False → 같은 Join All
+            CommandGraph g = NewGraph(91120);
+            int branch = g.AddNode(BranchOf(new ConstantCondition()), Vector2.zero);
+            int par = g.AddNode(Par(2), Vector2.zero);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            g.EntryNodeId = branch;
+            g.Connect(branch, 0, par); g.Connect(par, 0, join); g.Connect(par, 1, join);
+            var r = CommandGraphValidator.Validate(g);
+            bool isCleanBefore = !r.HasError;
+            g.Connect(branch, 1, join);
+            r = CommandGraphValidator.Validate(g);
+            Check("V9-1. 병렬 구간 밖에서 Join All 로 들어옴 → 오류 (BUG-09 나)", isCleanBefore && HasOnlyError(r, join, "거치지 않고"), r.ToReport());
+        }
+        {
+            // Join All 뒤에서 병렬 구간 안으로 되돌아감
+            CommandGraph g = NewGraph(91121);
+            g.AddVariable(new CommandGraphVariable("count", CommandVariableType.Int));
+            int par = g.AddNode(Par(2), Vector2.zero);
+            int inside = g.AddNode(WaitSlot(), Vector2.zero);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            int again = g.AddNode(BranchOf(new ConstantCondition()), Vector2.zero);
+            g.EntryNodeId = par;
+            g.Connect(par, 0, inside); g.Connect(par, 1, join); g.Connect(inside, 0, join); g.Connect(join, 0, again);
+            g.Connect(again, 0, inside);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V9-2. Join All 뒤에서 병렬 구간 안으로 되돌아감 → 오류 (BUG-09 다)", HasOnlyError(r, join, "거치지 않고"), r.ToReport());
+
+            g.Connect(again, 0, par);
+            r = CommandGraphValidator.Validate(g);
+            Check("V9-3. Parallel 앞으로 되돌아가는 반복은 정상", !r.HasError, r.ToReport());
+
+            g.EntryNodeId = inside;
+            r = CommandGraphValidator.Validate(g);
+            Check("V9-4. 디버깅용 진입을 병렬 구간 안에 두어도 막지 않음", !r.HasError, r.ToReport());
+        }
+        {
+            // 진입에서 이어지지 않은 Parallel 이 정상 경로의 Join All 을 가리킴
+            CommandGraph g = NewGraph(91122);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            int unused = g.AddNode(Par(2), Vector2.zero);
+            g.Connect(CommandGraph.START_NODE_ID, 0, join);
+            g.Connect(unused, 0, join); g.Connect(unused, 1, join);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V9-5. 안 쓰는 Parallel 이 정상 Join All 에 연결됨 → 오류 (BUG-09 라)", HasOnlyError(r, join, "거치지 않고"), r.ToReport());
+        }
+        {
+            // 연결된 갈래가 하나뿐이면 Join All 은 1개만 와도 진행하므로 다른 길로 들어와도 정상
+            CommandGraph g = NewGraph(91125);
+            int branch = g.AddNode(BranchOf(new ConstantCondition()), Vector2.zero);
+            int par = g.AddNode(Par(2), Vector2.zero);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            g.EntryNodeId = branch;
+            g.Connect(branch, 0, par); g.Connect(par, 0, join); g.Connect(branch, 1, join);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V9-9. 갈래가 하나만 연결된 Parallel 의 Join All 은 막지 않음", !r.HasError, r.ToReport());
+        }
+        {
+            // 갈래 하나의 연결을 빠뜨려 절대 모일 수 없음
+            CommandGraph g = NewGraph(91123);
+            g.AddVariable(new CommandGraphVariable("count", CommandVariableType.Int));
+            int par = g.AddNode(Par(2), Vector2.zero);
+            int alone = g.AddNode(WaitSlot(), Vector2.zero);
+            int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            g.EntryNodeId = par;
+            g.Connect(par, 0, join); g.Connect(par, 1, alone);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V9-6. Join All 에 절대 도착할 수 없는 갈래 → 오류", HasOnlyError(r, join, "도착할 수 없는"), r.ToReport());
+
+            g.Connect(alone, 0, join);
+            r = CommandGraphValidator.Validate(g);
+            Check("V9-7. 빠뜨린 연결을 이으면 오류 없음", !r.HasError, r.ToReport());
+        }
+        {
+            // 모호한 짝은 Parallel 의 오류 하나만 표시하고 Join 마다 오류를 더하지 않는다
+            CommandGraph g = NewGraph(91124);
+            int par = g.AddNode(Par(4), Vector2.zero);
+            int j1 = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            int j2 = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
+            g.EntryNodeId = par;
+            g.Connect(par, 0, j1); g.Connect(par, 1, j1); g.Connect(par, 2, j2); g.Connect(par, 3, j2);
+            var r = CommandGraphValidator.Validate(g);
+            Check("V9-8. 짝이 모호하면 그 오류만 표시", HasOnlyError(r, par, "모호"), r.ToReport());
         }
         {
             CommandGraph g = NewGraph(91110);

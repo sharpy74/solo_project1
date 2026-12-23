@@ -346,9 +346,17 @@ public static class CommandGraphValidator
             if (context is Join join)
             {
                 bool isPaired = analysis.joinPairs[i] != CommandGraphData.NO_TARGET;
-                if (join.Mode == CommandJoinMode.All && !isPaired && analysis.incomingEdgeCounts[i] >= 2)
+
+                // 흐름이 도달할 수 없는 Join 은 실행에 영향이 없고 위에서 이미 경고했다. 기다릴 흐름이 하나면 어느 길로 와도 바로 진행한다.
+                bool needsArrivalCheck = join.Mode == CommandJoinMode.All && analysis.expectedArrivals[i] >= 2
+                    && analysis.reachable[i] && !analysis.isPairUnresolved[i];
+                if (needsArrivalCheck && !isPaired)
                 {
-                    issues.Add(CommandGraphIssue.Warning(nodeId, "짝 Parallel 이 없는 Join All 은 들어오는 연결 수만큼 도착해야 진행합니다. Branch 경로 합류라면 한쪽만 도착해 멈출 수 있습니다(Join Any 권장)."));
+                    issues.Add(CommandGraphIssue.Error(nodeId, "Join All 에 짝 Parallel 이 없어 들어오는 연결이 모두 도착할 수 없고, Join 뒤로 진행하지 못합니다. Branch 로 갈라진 길을 모을 때는 Join Any 를 쓰세요."));
+                }
+                else if (needsArrivalCheck && isPaired && analysis.CanReachJoinOutsidePair(i))
+                {
+                    issues.Add(CommandGraphIssue.Error(nodeId, $"짝 Parallel(노드 {analysis.NodeId(analysis.joinPairs[i])})을 거치지 않고 이 Join All 에 들어오는 길이 있습니다. 그 길로 오면 Join 뒤로 진행하지 못합니다. 연결을 Join 뒤의 노드나 Parallel 앞으로 옮기세요."));
                 }
                 else if (join.Mode == CommandJoinMode.All && !isPaired && analysis.incomingEdgeCounts[i] == 1)
                 {
