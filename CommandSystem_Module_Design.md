@@ -1,6 +1,6 @@
 # CommandSystem 모듈 분리 설계
 
-> 작성일: 2026-12-23 / 상태: **1단계 구현 완료, 2단계부터 대기** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
+> 작성일: 2026-12-23 / 상태: **2단계까지 구현 완료, 3단계부터 대기** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
 
 ## 1. 목표
 `Assets/Script/CommandSystem/` 을 다른 프로젝트에서도 **모듈 코드를 고치지 않고** 쓸 수 있게 한다(git 서브모듈로 옮길 수 있는 상태).
@@ -37,8 +37,8 @@ Assets/Script/CommandSystemProject/       프로젝트마다 견본을 복사해
   CommandSystem.asmref                    이 폴더를 CommandSystem 어셈블리에 포함
   CommandContextType.cs
   CommandResetFlag.cs
-(게임 코드 어디든)
-  GameCommandSystemHost.cs                ICommandSystemHost 구현
+(게임 코드 어디든, 일시정지 등이 필요할 때만)
+  ICommandSystemHost 구현 클래스
 ```
 
 ## 4. 상세
@@ -87,10 +87,11 @@ public interface ICommandSystemHost
 }
 ```
 
-- 등록: `CommandSystem.SetHost(host)`. 이 프로젝트에서는 `GameManager.Awake` 에서 부른다.
+- 등록: `CommandSystem.SetHost(host)`. 첫 씬에 들어가기 전에 한 번 부른다(이 프로젝트라면 `GameManager.Awake`).
+- **이 프로젝트에는 아직 구현체를 두지 않는다** (사용자, 2026-12-23). 일시정지를 부르는 곳이 없다. 필요해지면 `GameTime` 으로 멈추는 구현체를 만들어 등록한다. 예시는 `AgentScripts/CommandGraphSmoke.cs` 의 `SmokeHost`.
 - 등록하지 않아도 그래프는 실행된다. 일시정지를 쓰면 Assert 로 알린다.
-- `pauseCount` 는 모듈에, `speedBeforePause` 는 이 프로젝트의 구현체에 둔다. 동작은 지금과 같다.
-- `OnGraphInterrupted` 는 `CommandResetFlag` 를 프로젝트가 늘릴 수 있게 하려고 둔다. 이것이 없으면 값을 추가해도 처리할 때마다 모듈의 `OnExitScene` 을 고쳐야 한다. 지금은 값이 `None` 뿐이라 이 프로젝트의 구현은 비어 있다.
+- `pauseCount` 는 모듈에, 일시정지 직전 속도를 되돌리는 일은 구현체가 맡는다.
+- `OnGraphInterrupted` 는 `CommandResetFlag` 를 프로젝트가 늘릴 수 있게 하려고 둔다. 이것이 없으면 값을 추가해도 처리할 때마다 모듈의 `OnExitScene` 을 고쳐야 한다. 지금은 값이 `None` 뿐이라 할 일이 없다.
 
 ### 4.3 enum 2개와 `.asmref`
 - 파일을 옮기기만 하고 내용은 그대로 둔다. 어셈블리 이름이 `CommandSystem` 그대로라 그래프 에셋의 명령 타입 정보는 바뀌지 않는다.
@@ -118,7 +119,7 @@ UniTask 와 Addressables 는 패키지이므로 쓰는 프로젝트가 설치한
 | 단계 | 상태 | 내용 | 주요 파일 |
 |---|---|---|---|
 | 1 | 완료 (2026-12-23) | `CommandContextFlag` 삭제, `blockBackInput` 과 `IsBackInputBlocked` 추가 | `CommandContext`, `CommandGraphRunner`, `CommandSystem`, `CommandNodeInspector`(주석) |
-| 2 | 대기 | `ICommandSystemHost` 추가, `Impl.cs` 삭제, `GameTime` 참조 제거 | `CommandSystem`, `GameManager`, 신규 구현체, `AgentScripts/CommandGraphSmoke` |
+| 2 | 완료 (2026-12-23) | `ICommandSystemHost` 추가, `Impl.cs` 삭제, `GameTime` 참조 제거 | `CommandSystem`, `ICommandSystemHost`, asmdef, `AgentScripts/CommandGraphSmoke` |
 | 3 | 대기 | enum 2개 이동, `.asmref` 와 `ProjectTemplate~` 추가 | 파일 이동 |
 | 4 | 대기 | `AddressableBundleLoader` 분리, 쓰지 않는 참조 제거 | `CommandSystem`, asmdef 2개 |
 | 5 | 대기 | 매뉴얼·설계 문서 갱신 | `CommandSystem_Manual.md`, `CommandGraph_Design.md` |
@@ -131,7 +132,7 @@ git 서브모듈로 실제로 떼어 내는 일(저장소 생성, 문서와 `Age
 |---|---|
 | 기존 그래프 | 1단계 뒤 내용 해시가 바뀌어 한 번 "export 필요"로 표시된다. 다시 export 하면 된다. SavePoint 로 저장된 위치는 버전이 올라가 처음부터 시작한다 |
 | `.asmref` 없이 enum 만 만든 경우 | 모듈이 컴파일되지 않는다. 매뉴얼의 설치 순서에 "견본 폴더를 통째로 복사"로 적는다 |
-| BUG-04, 17 | 2단계 뒤에도 남는다. 속도 쪽(BUG-17)은 이 프로젝트의 구현체에서, 씬 이동 정리(BUG-04)는 모듈에서 고치게 된다 |
+| BUG-04, 17 | 2단계 뒤에도 남는다. 속도 쪽(BUG-17)은 프로젝트의 구현체에서, 씬 이동 정리(BUG-04)는 모듈에서 고치게 된다 |
 
 ## 7. 확인할 것
 

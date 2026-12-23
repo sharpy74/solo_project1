@@ -31,6 +31,32 @@ public static class CommandGraphSmoke
         }
     }
 
+    /// <summary>시험용 host. 호출을 기록하고, 프로젝트 구현체처럼 GameTime 으로 멈춘다.</summary>
+    private sealed class SmokeHost : ICommandSystemHost
+    {
+        public readonly List<string> calls = new List<string>();
+        private float speedBeforePause;
+
+        public void Pause()
+        {
+            calls.Add("pause");
+            speedBeforePause = GameTime.GameSpeed;
+            GameTime.SetGameSpeed(0.0f);
+        }
+
+        public void Resume()
+        {
+            calls.Add("resume");
+            GameTime.SetGameSpeed(speedBeforePause);
+        }
+
+        public void OnGraphInterrupted(CommandGraphData data)
+        {
+            calls.Add(data.Identifier.ToString());
+            CommandSystem.ResetProgress(data.Identifier);
+        }
+    }
+
     // ---------- 그래프 빌더 ----------
 
     private sealed class G
@@ -445,6 +471,12 @@ public static class CommandGraphSmoke
             Check("10-2. 뒤로가기 차단: 병렬 중 하나만 켜도 true, 씬을 나가면 false", inParallel && !CommandSystem.IsBackInputBlocked, $"{inParallel}/{CommandSystem.IsBackInputBlocked}");
         }
 
+        // 11 ~ 11-2 는 host 가 필요하다. 프로젝트에 등록된 host 가 없을 수 있으므로 시험용으로 바꾸고 끝나면 되돌린다.
+        FieldInfo hostField = typeof(CommandSystem).GetField("host", BindingFlags.Static | BindingFlags.NonPublic);
+        object originalHost = hostField.GetValue(null);
+        SmokeHost host = new SmokeHost();
+        CommandSystem.SetHost(host);
+
         // 11. 일시정지: GameTime, 중복 카운트, 직전 속도 복원
         {
             GameTime.SetGameSpeed(0.5f);
@@ -458,6 +490,46 @@ public static class CommandGraphSmoke
             GameTime.SetGameSpeed(1.0f);
             Check("11. 일시정지 카운트·직전 속도 복원", paused == 0.0f && stillPaused == 0.0f && resumed == 0.5f, $"{paused}/{stillPaused}/{resumed}");
         }
+
+        // 11-1. host 호출: 겹친 일시정지는 한 번씩만, 씬을 나갈 때 실행 중이던 그래프마다 통지
+        {
+            host.calls.Clear();
+
+            CommandSystem.SetPauseInternal();
+            CommandSystem.SetPauseInternal();
+            CommandSystem.SetResumeInternal();
+            CommandSystem.SetResumeInternal();
+
+            G finished = new G();
+            finished.Add(Log("done"));
+            Register(finished.Build(90018, CommandProgressPolicy.AlwaysFromStart));
+            G waiting = new G();
+            waiting.Chain(waiting.Add(new SavePoint()), waiting.Add(Wait(30.0f)));
+            Register(waiting.Build(90019, CommandProgressPolicy.ResumeFromSavePoint));
+
+            CommandSystem.CreateNewCommandBehaviour(90018);
+            CommandSystem.CreateNewCommandBehaviour(90019);
+            bool saved = CommandSystem.ProgressStore.TryLoad(90019, out _);
+            SimulateSceneRestart();
+            bool reset = !CommandSystem.ProgressStore.TryLoad(90019, out _);
+
+            Check("11-1. host: 일시정지·재개 1회씩, 중단된 그래프만 통지, 진행 초기화 가능",
+                string.Join(",", host.calls) == "pause,resume,90019" && saved && reset,
+                $"{string.Join(",", host.calls)} / saved {saved}, reset {reset}");
+        }
+
+        // 11-2. RegisterDelayedPause 로 실제 게임 속도를 멈췄다가 되돌린다
+        {
+            GameTime.SetGameSpeed(1.0f);
+            DelayedPauseHandle handle = CommandSystem.RegisterDelayedPause(90020, 0.1f);
+            float beforeDelay = GameTime.GameSpeed;
+            await WaitUntil(() => handle.Status == DelayedPauseHandle.OperationStatus.Invoked, 2.0f);
+            float paused = GameTime.GameSpeed;
+            handle.StopOperation();
+            Check("11-2. 지연 일시정지와 해제", beforeDelay == 1.0f && paused == 0.0f && GameTime.GameSpeed == 1.0f, $"{beforeDelay}/{paused}/{GameTime.GameSpeed}");
+        }
+
+        hostField.SetValue(null, originalHost);
 
         // 12. 실제 씬 전환: Release → OnExitScene 으로 runner 정리, 새 씬 OnStart 후 IsSceneStarted
         {

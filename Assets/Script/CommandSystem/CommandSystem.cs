@@ -51,6 +51,12 @@ public static partial class CommandSystem
 
     private static readonly ICommandProgressStore progressStore = new JsonFileCommandProgressStore();
 
+    /// <summary>프로젝트가 등록한 구현체. 등록하지 않으면 null 이며, 그래프 실행에는 필요 없고 일시정지에만 필요하다.</summary>
+    private static ICommandSystemHost host;
+
+    /// <summary>중복 일시정지 횟수. 첫 일시정지와 마지막 해제 때만 host 를 호출한다.</summary>
+    private static int pauseCount;
+
     private static readonly HashSet<int> EXECUTED_PAUSE_IDENTIFIERS = new HashSet<int>(4);
 #if !ENABLE_UNITASK
     private static readonly Queue<WaitForSecondsHandle> WAIT_FOR_SECONDS_HANDLES = new Queue<WaitForSecondsHandle>(8);
@@ -92,6 +98,15 @@ public static partial class CommandSystem
 
     public static ICommandProgressStore ProgressStore => progressStore;
 
+    /// <summary>프로젝트별 동작을 등록한다. 첫 씬에 들어가기 전에 한 번 호출한다.</summary>
+    public static void SetHost(ICommandSystemHost commandSystemHost)
+    {
+        Debug.Assert(commandSystemHost != null);
+        Debug.Assert(pauseCount == 0, "일시정지 중에는 host 를 바꿀 수 없습니다.");
+
+        host = commandSystemHost;
+    }
+
     #region 씬 연결
 
     /// <summary>SceneInstance.PreLoad 에서 호출한다. 코루틴 호스트를 지정하고, 첫 호출 시 데이터 로드를 시작한다.</summary>
@@ -129,14 +144,21 @@ public static partial class CommandSystem
     /// <summary>SceneInstance.Release 에서 호출한다. 실행 중인 runner 를 정지·정리한다. 저장된 진행은 정책에 따라 유지된다.</summary>
     public static void OnExitScene()
     {
-        // CommandResetFlag 에 값이 추가되면 여기서 runner.Data.ResetFlag 에 따라 분기한다.
         int loopCount = ACTIVE_RUNNERS.Count;
         for (int i = 0; i < loopCount; i++)
         {
             CommandGraphRunner runner = ACTIVE_RUNNERS[i];
             runner.Stop();
+
+            // CommandResetFlag 에 따른 처리는 프로젝트가 정한다. host 가 없으면 진행을 그대로 둔다.
+            if (host != null)
+            {
+                host.OnGraphInterrupted(runner.Data);
+            }
             RUNNER_POOL.Push(runner);
         }
+
+        Debug.Assert(ACTIVE_RUNNERS.Count == loopCount, "OnGraphInterrupted 안에서 그래프를 시작하면 안 됩니다.");
         ACTIVE_RUNNERS.Clear();
 
         SCENE_START_WAITERS.Clear();
@@ -395,6 +417,29 @@ public static partial class CommandSystem
     #endregion
 
     #region DelayedPause
+
+    public static void SetPauseInternal()
+    {
+        Debug.Assert(host != null, "일시정지를 쓰려면 SetHost 로 ICommandSystemHost 를 등록해야 합니다.");
+
+        if (pauseCount == 0)
+        {
+            host.Pause();
+        }
+
+        pauseCount++;
+    }
+
+    public static void SetResumeInternal()
+    {
+        Debug.Assert(pauseCount > 0, "일시정지 상태가 아닌데 재개가 호출되었습니다.");
+
+        pauseCount--;
+        if (pauseCount == 0)
+        {
+            host.Resume();
+        }
+    }
 
 #if ENABLE_UNITASK
         public static async UniTask RegisterDelayedPause(int identifier, float delay, CancellationTokenSource token)
