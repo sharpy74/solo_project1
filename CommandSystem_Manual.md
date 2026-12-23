@@ -70,7 +70,7 @@ CommandSystem 을 다른 Unity 프로젝트에서 쓰는 순서다. CommandSyste
 | `CommandSystem` | 본체 |
 | `Addressable` | 그래프 데이터 로드 |
 | `Singleton` | `AddressableBundleLoader` 가 상속한다 |
-| `Utilites` | `Addressable` 과 그래프 인스펙터가 쓴다 |
+| `Utilites` | 모듈의 로그(`Debug` 클래스), `Addressable`, 그래프 인스펙터가 쓴다 |
 
 3. `Window > Asset Management > Addressables > Groups` 에서 Addressables 설정을 만든다. `CommandData` 그룹과 라벨은 첫 export 때 자동으로 생긴다.
 

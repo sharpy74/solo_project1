@@ -28,7 +28,7 @@
 
 ```
 Assets/Script/CommandSystem/              모듈
-  CommandSystem.asmdef                    UniTask, Addressable, Singleton 참조
+  CommandSystem.asmdef                    UniTask, Addressable, Singleton, Utillites 참조
   ICommandSystemHost.cs                   신규
 Assets/Script/{Addressable, Singleton, Utilites}/   함께 배포(4.4)
 Assets/Script/CommandSystemProject/       프로젝트마다 만든다(내용은 4.3)
@@ -125,7 +125,7 @@ public interface ICommandSystemHost
 | `CommandSystem` | 본체 |
 | `Addressable` | `CommandSystem.LoadGraphDatasAsync` 의 데이터 로드 |
 | `Singleton` | `AddressableBundleLoader` 가 상속한다 |
-| `Utilites` | `Addressable.asmdef` 가 참조한다. `Utilites/Editor` 의 `EditorUtility` 확장 메서드를 `CommandGraphEditor` 가 쓴다 |
+| `Utilites` | `Addressable.asmdef` 와 `CommandSystem.asmdef`, `CommandSystem.Editor.asmdef`(로그용 `Debug` 클래스)가 참조한다. `Utilites/Editor` 의 `EditorUtility` 확장 메서드를 `CommandGraphEditor` 가 쓴다 |
 
 - UniTask 와 Addressables 는 패키지이므로 쓰는 프로젝트가 설치한다.
 - 프로젝트는 `CommandSystem.OnEnterScene` 보다 먼저 `AddressableBundleLoader.Instance.InitInstance()` 를 한 번 부른다(이 프로젝트는 `GameManager.Awake`).
