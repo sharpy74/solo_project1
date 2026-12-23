@@ -21,6 +21,8 @@ public class Entitys
     private int requestInstantiateCount;
     public bool IsEmptyInstantiate => requestInstantiateCount == 0;
 
+    private const string ActionObjectKey = "ActionObject";
+
     public Entitys()
     {
         loader = AddressableBundleLoader.Instance;
@@ -74,15 +76,13 @@ public class Entitys
                         loader.InstantiateAsync(data.assetName, battleScene.EntityRoot, OnCreateBattleUnit);
                     }
                     break;
-
-                case ObjectType.ActionObject:
-                    for (int j = 0; ++j < data.createCount; j++)
-                    {
-                        ++requestInstantiateCount;
-                        loader.InstantiateAsync(data.assetName, battleScene.EntityRoot, OnCreateActionObject);
-                    }
-                    break;
             }
+        }
+
+        for (int i = 0; i < 64; i++)
+        {
+            ++requestInstantiateCount;
+            loader.InstantiateAsync(ActionObjectKey, battleScene.EntityRoot, OnCreateActionObject);
         }
 
         await UniTask.WaitUntil(() => IsEmptyInstantiate);
@@ -314,7 +314,8 @@ public class Entitys
         }
         else
         {
-            actionObject = new ActionObject();
+            GameObject obj = loader.Instantiate("ActionObject", battleScene.EntityRoot);
+            ActionObject actionobject = obj.GetComponent<ActionObject>();
             actionObject.Init();
         }
         actionObject.ResetVariables(owner, baseActionData);

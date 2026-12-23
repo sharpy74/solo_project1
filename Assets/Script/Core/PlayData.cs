@@ -8,6 +8,12 @@ public static class PlayData
 
     public static void InsertAdvanceData(CreateInAdvanceData data)
     {
+        switch(data.objectType)
+        {
+            case ObjectType.ActionObject:// Entitys에서 기본적으로 생성
+                return;
+        }
+
         createInAdvanceData.Add(data);
     }
 
