@@ -110,15 +110,17 @@ public static class CommandGraphExporter
             UnityEditor.EditorUtility.SetDirty(graph);
         }
 
-        bool isRegistered = EnsureAddressableEntry(target);
+        AddressableAssetGroup group = EnsureAddressableEntry(target);
 
         if (saveAssets)
         {
             AssetDatabase.SaveAssetIfDirty(target);
             AssetDatabase.SaveAssetIfDirty(graph);
-            if (isRegistered)
+            if (group != null)
             {
-                AssetDatabase.SaveAssetIfDirty(AddressableAssetSettingsDefaultObject.Settings);
+                // 등록 항목은 설정이 아니라 그룹 에셋에 저장된다. 이전에 저장하지 못한 등록도 남기기 위해 이번 변경 여부는 따지지 않는다.
+                AssetDatabase.SaveAssetIfDirty(group);
+                AssetDatabase.SaveAssetIfDirty(group.Settings);
             }
         }
 
@@ -427,25 +429,23 @@ public static class CommandGraphExporter
     }
 
     /// <summary>
-    /// 데이터 에셋을 Addressables 그룹에 넣고 라벨을 지정한다. 변경이 있었으면 true.
-    /// Addressables 설정이 없는 프로젝트일 수 있으므로 명시적으로 처리한다.
+    /// 데이터 에셋을 Addressables 그룹에 넣고 라벨을 지정한다. 등록한 그룹을 반환하며 저장은 호출하는 쪽이 한다.
+    /// Addressables 설정이 없는 프로젝트일 수 있으므로 명시적으로 처리한다(이때 null).
     /// </summary>
-    private static bool EnsureAddressableEntry(CommandGraphData target)
+    private static AddressableAssetGroup EnsureAddressableEntry(CommandGraphData target)
     {
         AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
         if (settings == null)
         {
             Debug.LogError("[CommandGraph] Addressables 설정이 없어 데이터 에셋을 등록하지 못했습니다. Window > Asset Management > Addressables > Groups 에서 설정을 만드세요.", target);
-            return false;
+            return null;
         }
 
-        bool isChanged = false;
         AddressableAssetGroup group = settings.FindGroup(GROUP_NAME);
         if (group == null)
         {
             // 기본(로컬) 그룹의 스키마를 복사해 만든다.
             group = settings.CreateGroup(GROUP_NAME, false, false, true, settings.DefaultGroup.Schemas);
-            isChanged = true;
         }
 
         string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(target));
@@ -453,16 +453,14 @@ public static class CommandGraphExporter
         if (entry == null || entry.parentGroup != group)
         {
             entry = settings.CreateOrMoveEntry(guid, group, false, true);
-            isChanged = true;
         }
 
         if (!entry.labels.Contains(CommandSystem.COMMAND_DATA_LABEL))
         {
             entry.SetLabel(CommandSystem.COMMAND_DATA_LABEL, true, true, true);
-            isChanged = true;
         }
 
-        return isChanged;
+        return group;
     }
 
     #endregion
