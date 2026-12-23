@@ -48,7 +48,8 @@ public static partial class CommandSystem
     private static readonly Action<WaitForSecondsHandle> ON_RELEASE_WAIT_FOR_SECONDS_HANDLE = OnReleaseWaitForSecondsHandle;
     private static readonly Action<DelayedPauseHandle> ON_RELEASE_DELAYED_PAUSE_HANDLE = OnReleaseDelayedPauseHandle;
 
-    private static readonly ICommandProgressStore progressStore = new JsonFileCommandProgressStore();
+    /// <summary>진행 저장소. 프로젝트가 <see cref="SetProgressStore"/> 로 바꾸지 않으면 JSON 파일에 저장한다.</summary>
+    private static ICommandProgressStore progressStore = new JsonFileCommandProgressStore();
 
     /// <summary>프로젝트가 등록한 구현체. 등록하지 않으면 null 이며, 그래프 실행에는 필요 없고 일시정지에만 필요하다.</summary>
     private static ICommandSystemHost host;
@@ -104,6 +105,18 @@ public static partial class CommandSystem
         Debug.Assert(pauseCount == 0, "일시정지 중에는 host 를 바꿀 수 없습니다.");
 
         host = commandSystemHost;
+    }
+
+    /// <summary>
+    /// 진행 저장소를 바꾼다. 프로젝트의 세이브 시스템에 저장할 때 첫 씬에 들어가기 전에 한 번 호출한다.
+    /// 이전 저장소에 있던 기록은 옮기지 않는다.
+    /// </summary>
+    public static void SetProgressStore(ICommandProgressStore store)
+    {
+        Debug.Assert(store != null);
+        Debug.Assert(ACTIVE_RUNNERS.Count == 0, "그래프 실행 중에는 진행 저장소를 바꿀 수 없습니다.");
+
+        progressStore = store;
     }
 
     #region 씬 연결

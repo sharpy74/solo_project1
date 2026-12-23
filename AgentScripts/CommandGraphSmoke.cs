@@ -90,6 +90,16 @@ public static class CommandGraphSmoke
         }
     }
 
+    /// <summary>시험 전용 저장소. 파일 대신 메모리에 저장한다.</summary>
+    private sealed class SmokeMemoryStore : ICommandProgressStore
+    {
+        public readonly Dictionary<int, CommandProgressRecord> records = new Dictionary<int, CommandProgressRecord>();
+
+        public bool TryLoad(int identifier, out CommandProgressRecord record) => records.TryGetValue(identifier, out record);
+        public void Save(CommandProgressRecord record) => records[record.identifier] = record;
+        public void Delete(int identifier) => records.Remove(identifier);
+    }
+
     // ---------- 그래프 빌더 ----------
 
     private sealed class G
@@ -437,6 +447,50 @@ public static class CommandGraphSmoke
             bool third = CommandSystem.CreateNewCommandBehaviour(ID);
             CommandSystem.ResetProgress(ID);
             Check("8. Once: 완료 후 재시작 불가, ResetProgress 후 가능", first && completed && !second && third && Logs() == "once,once", $"{first}/{completed}/{second}/{third} {Logs()}");
+        }
+
+        // 8-1 ~ 8-3. 저장소 교체: 저장·재개·완료 기록이 모두 등록한 저장소로만 간다. 끝나면 되돌린다.
+        {
+            const int RESUME_ID = 90021;
+            const int ONCE_ID = 90022;
+            ICommandProgressStore originalStore = CommandSystem.ProgressStore;
+            string resumePath = ((JsonFileCommandProgressStore)originalStore).GetFilePath(RESUME_ID);
+            string oncePath = ((JsonFileCommandProgressStore)originalStore).GetFilePath(ONCE_ID);
+            CommandSystem.ResetProgress(RESUME_ID);
+            CommandSystem.ResetProgress(ONCE_ID);
+            SimulateSceneRestart();
+
+            SmokeMemoryStore memory = new SmokeMemoryStore();
+            Reset();
+            CommandSystem.SetProgressStore(memory);
+            bool cleanSwap = CAPTURED.Count == 0 && ReferenceEquals(CommandSystem.ProgressStore, memory);
+
+            G resume = new G();
+            resume.Chain(resume.Add(Log("begin")), resume.Add(SetInt0(CommandVariableOperation.Add, 1)), resume.Add(new SavePoint()), resume.Add(SetInt0(CommandVariableOperation.Add, 1)), resume.Add(Log("after", true)), resume.Add(Wait(10.0f)));
+            Register(resume.Build(RESUME_ID, CommandProgressPolicy.ResumeFromSavePoint, intCount: 1));
+            CommandSystem.CreateNewCommandBehaviour(RESUME_ID);
+            SimulateSceneRestart();
+            CommandSystem.CreateNewCommandBehaviour(RESUME_ID);
+            SimulateSceneRestart();
+            CommandSystem.CreateNewCommandBehaviour(RESUME_ID);
+            Check("8-1. 저장소 교체: 등록한 저장소에 저장하고 거기서 재개, JSON 파일 없음",
+                cleanSwap && Logs() == "begin,after:2,after:2,after:2" && memory.records.ContainsKey(RESUME_ID) && !File.Exists(resumePath), Logs());
+
+            G once = new G();
+            once.Chain(once.Add(Log("once")), once.Add(new End()));
+            Register(once.Build(ONCE_ID, CommandProgressPolicy.AlwaysFromStart, new OnceBeginCondition()));
+            bool first = CommandSystem.CreateNewCommandBehaviour(ONCE_ID);
+            bool second = CommandSystem.CreateNewCommandBehaviour(ONCE_ID);
+            bool completed = CommandSystem.IsCompleted(ONCE_ID) && !File.Exists(oncePath);
+            CommandSystem.ResetProgress(ONCE_ID);
+            Check("8-2. 저장소 교체: Once 완료 기록과 ResetProgress", first && !second && completed && !memory.records.ContainsKey(ONCE_ID), $"{first}/{second}/{completed}");
+
+            Reset();
+            CommandSystem.SetProgressStore(memory);
+            Check("8-3. 그래프 실행 중 교체는 Assert", CAPTURED.Any(m => m.StartsWith("Assert") && m.Contains("진행 저장소")), string.Join(" / ", CAPTURED));
+
+            SimulateSceneRestart();
+            CommandSystem.SetProgressStore(originalStore);
         }
 
         // 9. 씬 시작 대기(프로젝트가 만드는 WaitEnterScene 과 같은 방식)
