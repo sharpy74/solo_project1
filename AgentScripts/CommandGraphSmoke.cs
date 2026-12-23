@@ -100,6 +100,36 @@ public static class CommandGraphSmoke
         public void Delete(int identifier) => records.Remove(identifier);
     }
 
+    /// <summary>시험 전용. isBroken 이 켜져 있으면 진입할 때 예외를 던진다.</summary>
+    public sealed class SmokeThrow : CommandContext
+    {
+        public static bool isBroken;
+
+        public override CommandContextType CommandContextType => CommandContextType.End; // 테스트 전용(값 무관)
+        public override int OutputPortCount => 1;
+
+        public override void OnEnter(CommandExecution execution)
+        {
+            if (isBroken) throw new InvalidOperationException("SmokeThrow");
+            execution.Complete(0);
+        }
+    }
+
+    /// <summary>시험 전용. 명령 안에서 씬을 나가는 경우를 흉내 낸다.</summary>
+    public sealed class SmokeExitScene : CommandContext
+    {
+        public override CommandContextType CommandContextType => CommandContextType.End; // 테스트 전용(값 무관)
+        public override int OutputPortCount => 1;
+
+        public override void OnEnter(CommandExecution execution)
+        {
+            CommandSystem.OnExitScene();
+            execution.Complete(0);
+        }
+
+        public override void OnStop(CommandExecution execution) => LOG.Add("stop");
+    }
+
     // ---------- 그래프 빌더 ----------
 
     private sealed class G
@@ -673,6 +703,86 @@ public static class CommandGraphSmoke
             Check("12. 씬 전환 시 runner 정지·정리, 새 씬 시작 통지",
                 before == baseRunners + 1 && CommandSystem.ActiveRunnerCount == 0 && newScene != oldScene && newScene.IsStarted && CommandSystem.IsSceneStarted,
                 $"before: {before}, after: {CommandSystem.ActiveRunnerCount}, sceneStarted: {CommandSystem.IsSceneStarted}");
+        }
+
+        // 13. 명령이 예외를 던져도 씬을 나간 뒤 다른 그래프로 번지지 않는다 (BUG-06)
+        {
+            G broken = new G();
+            broken.Chain(broken.Add(Log("enter")), broken.Add(new SmokeThrow()), broken.Add(Log("passed")));
+            Register(broken.Build(90026, CommandProgressPolicy.AlwaysFromStart));
+            G normal = new G();
+            normal.Chain(normal.Add(Log("normal")), normal.Add(new End()));
+            Register(normal.Build(90027, CommandProgressPolicy.AlwaysFromStart));
+
+            Reset();
+            SmokeThrow.isBroken = true;
+            bool isThrown = false;
+            try { CommandSystem.CreateNewCommandBehaviour(90026); }
+            catch (InvalidOperationException) { isThrown = true; }
+            SmokeThrow.isBroken = false;
+
+            SimulateSceneRestart();
+            CommandSystem.CreateNewCommandBehaviour(90027);
+            Check("13-1. 예외 후 씬을 나가면 첫 그래프도 정상 실행", isThrown && Logs() == "enter,normal" && CommandSystem.ActiveRunnerCount == 0, $"{isThrown} {Logs()} / {string.Join(" / ", CAPTURED)}");
+
+            SimulateSceneRestart();
+            Reset();
+            bool restarted = CommandSystem.CreateNewCommandBehaviour(90026);
+            Check("13-2. 예외가 났던 그래프도 다시 시작", restarted && Logs() == "enter,passed" && CommandSystem.ActiveRunnerCount == 0, $"{restarted} {Logs()}");
+            SimulateSceneRestart();
+        }
+
+        // 14. 명령 안에서 씬을 나가면 다음 노드로 가지 않고 정리되며, 이후 그래프는 정상 실행된다
+        {
+            G g = new G();
+            g.Chain(g.Add(new SmokeExitScene()), g.Add(Log("never")));
+            Register(g.Build(90028, CommandProgressPolicy.AlwaysFromStart));
+
+            Reset();
+            CommandSystem.CreateNewCommandBehaviour(90028);
+            int activeCount = CommandSystem.ActiveRunnerCount;
+            CommandSystem.NotifySceneStarted();
+            CommandSystem.CreateNewCommandBehaviour(90027);
+            Check("14. 명령 안에서 씬 나가기", activeCount == 0 && Logs() == "stop,normal" && CAPTURED.Count == 0, $"{activeCount} {Logs()} / {string.Join(" / ", CAPTURED)}");
+        }
+
+        // 15. 실제 씬 왕복(Battle → Title → Battle): 돌아와서 시작하면 마지막 SavePoint 부터, 저장이 없으면 처음부터
+        {
+            const int SAVED_ID = 90029;
+            const int UNSAVED_ID = 90030;
+            CommandSystem.ResetProgress(SAVED_ID);
+            CommandSystem.ResetProgress(UNSAVED_ID);
+            G saved = new G();
+            saved.Chain(saved.Add(Log("begin")), saved.Add(SetInt0(CommandVariableOperation.Add, 1)), saved.Add(new SavePoint()), saved.Add(SetInt0(CommandVariableOperation.Add, 10)), saved.Add(Log("after", true)), saved.Add(Wait(60.0f)));
+            Register(saved.Build(SAVED_ID, CommandProgressPolicy.ResumeFromSavePoint, intCount: 1));
+            G unsaved = new G();
+            unsaved.Chain(unsaved.Add(Log("first")), unsaved.Add(Wait(60.0f)), unsaved.Add(new SavePoint()));
+            Register(unsaved.Build(UNSAVED_ID, CommandProgressPolicy.ResumeFromSavePoint));
+
+            Reset();
+            CommandSystem.CreateNewCommandBehaviour(SAVED_ID);
+            CommandSystem.CreateNewCommandBehaviour(UNSAVED_ID);
+            string beforeMove = Logs();
+
+            // Title 은 들어가자마자 스스로 Battle 로 넘어가므로, 거쳐 간 씬을 기록해 확인한다.
+            // Title 은 원래 게임 시작 때 한 번만 쓰는 씬이라, 다시 들어가면 GameManager 가 하나 더 생겨 Battle 이 두 번 로드된다. 그래서 순서만 보고, 이 시험은 맨 끝에 둔다.
+            List<string> visitedScenes = new List<string>();
+            UnityEngine.Events.UnityAction<Scene, Scene> onSceneChanged = (current, next) => visitedScenes.Add(next.name);
+            SceneInstance oldScene = GameManager.Instance.SceneInstance();
+            SceneManager.activeSceneChanged += onSceneChanged;
+            GameManager.Instance.LoadScene("Title");
+            await WaitUntil(() => GameManager.Instance.SceneInstance() is Battle battle && battle != oldScene && CommandSystem.IsSceneStarted, 20.0f);
+            SceneManager.activeSceneChanged -= onSceneChanged;
+            string visited = string.Join(">", visitedScenes);
+            bool isStopped = CommandSystem.ActiveRunnerCount == 0;
+            LOG.Clear();
+            CommandSystem.CreateNewCommandBehaviour(SAVED_ID);
+            CommandSystem.CreateNewCommandBehaviour(UNSAVED_ID);
+            Check("15. 실제 씬 왕복 후 SavePoint 부터 재개, 저장이 없으면 처음부터", beforeMove == "begin,after:11,first" && visited.StartsWith("Title>Battle") && isStopped && Logs() == "after:11,first", $"이동 전 {beforeMove} / 씬 {visited} / 정지 {isStopped} / 복귀 후 {Logs()}");
+
+            SimulateSceneRestart();
+            CommandSystem.ResetProgress(SAVED_ID);
+            CommandSystem.ResetProgress(UNSAVED_ID);
         }
 
         Application.logMessageReceived -= OnLog;

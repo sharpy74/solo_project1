@@ -167,7 +167,9 @@ public static partial class CommandSystem
             {
                 host.OnGraphInterrupted(runner.Data);
             }
-            RUNNER_POOL.Push(runner);
+
+            // 스스로 끝난 runner 만 재사용한다(OnRunnerFinished). 여기서 중단된 runner 는 정지가 끝나지 않았을 수 있어 버린다.
+            // 명령이 예외를 던졌거나, 명령 안에서 씬을 나가는 경우다.
         }
 
         Debug.Assert(ACTIVE_RUNNERS.Count == loopCount, "OnGraphInterrupted 안에서 그래프를 시작하면 안 됩니다.");

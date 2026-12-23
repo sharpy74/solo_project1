@@ -11,6 +11,7 @@
 > | `WaitEnterScene`, `WaitForSeconds` 명령 | 모듈에서 뺐다. 프로젝트가 만든다 |
 > | 진행 저장소 교체는 구현체를 바꿔 끼운다(6장) | 프로젝트가 `CommandSystem.SetProgressStore` 로 등록한다. 기본은 그대로 JSON 파일이다 |
 > | 같은 에셋을 여러 runner 가 동시에 실행할 수 있다(3장, 6장) | 같은 그래프는 한 번에 하나만 실행한다(BUG-11). 시작할 때 대상을 넘길 수 없어 동시 실행이 쓸모없고, 진행 기록도 하나라 서로 덮어쓴다. 다른 그래프끼리는 동시에 실행할 수 있다 |
+> | runner 는 풀링한다(6장) | 스스로 끝난 runner 만 재사용한다. 씬을 나가며 중단된 runner 는 버린다(BUG-06). 명령이 예외를 던지면 정지가 끝나지 않아 다음 그래프까지 망가졌다 |
 > | `CommandSystem.Impl.cs`, `TimeManager`/`GameTime` 일시정지 | 삭제했다. 프로젝트가 `ICommandSystemHost` 를 등록한다 |
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)

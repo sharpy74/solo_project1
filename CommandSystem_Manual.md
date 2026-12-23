@@ -485,7 +485,22 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 | 저장 파일이 깨졌거나 읽기 실패 | 경고/에러 로그 후 "저장 없음" 으로 보고 처음부터 |
 | 저장된 변수 개수가 데이터와 다름 | 경고 후 처음부터 |
 
-### 9.3 알아 둘 점
+### 9.3 씬을 나갔다가 돌아왔을 때 이어서 하기
+A 씬에서 그래프를 실행하다가 B 씬에 다녀온 경우다. 진행 정책을 `ResumeFromSavePoint` 로 두고, A 씬에 들어올 때마다 게임 코드가 그래프를 시작하면 된다. **자동으로 재개되지는 않는다.**
+```
+A 씬: 실행 중 → 씬을 나감(그래프 정지, 저장은 남음) → B 씬 → A 씬: 다시 시작 → 마지막 SavePoint 부터
+```
+| 항목 | 돌아와서 다시 시작했을 때 |
+|---|---|
+| 위치 | 마지막 SavePoint. 지난 적이 없으면 Start |
+| 그래프 변수 | SavePoint 를 지날 때의 값 |
+| SavePoint 뒤에 실행했던 노드 | 다시 실행된다. 보상처럼 두 번 실행되면 안 되는 명령은 바로 뒤에 SavePoint 를 둔다 |
+| 명령이 게임에 준 변화(열어 둔 창 등) | 복구되지 않는다 |
+
+- 끝까지 본 그래프가 다시 시작되지 않게 하려면 시작 조건을 `Once` 로 둔다.
+- 플레이 도중에 시작한 그래프라면, 씬을 나갈 때 불리는 `ICommandSystemHost.OnGraphInterrupted`(13.5)에서 번호를 기억해 두었다가 돌아왔을 때 시작한다.
+
+### 9.4 알아 둘 점
 - **그래프를 수정해 export 하면 기존 저장은 무효가 된다.** 출시 후 튜토리얼 그래프를 고칠 때는 이 점을 감안한다. 노드 위치만 옮긴 경우는 데이터가 바뀌지 않아 버전도 그대로다.
 - 저장 파일 위치: `Application.persistentDataPath/CommandProgress/{identifier}.json`. 에디터에서 테스트를 초기화하려면 이 파일을 지우거나 `ResetProgress` 를 부른다.
 - 기본은 JSON 파일이고, 프로젝트의 세이브 시스템에 저장하도록 바꿀 수 있다(13.6).
@@ -992,6 +1007,8 @@ public sealed class EnemyCountCondition : CommandCondition
 | 일시정지 중 다른 코드가 게임 속도를 바꿈 | 일시정지가 풀리거나, 해제할 때 옛 속도로 돌아간다 | 게임 속도를 바꾸는 코드와 host 가 겹치지 않게 한다 |
 | `RegisterDelayedPause` 를 같은 identifier 로 두 번 호출 | Assert | 먼저 앞의 핸들을 푼다 |
 | 데이터 로드 실패 | 원인은 Addressables 가 콘솔에 오류로 남긴다. `IsDataLoaded` 가 계속 `false` 이고, 시작 요청은 `true` 를 반환하지만 실행되지 않는다 | CommandSystem 은 다시 시도하지 않는다. 콘솔 오류의 원인을 고친다 |
+| 명령이 예외를 던짐 | 그 그래프는 씬을 나갈 때까지 멈춰 있고, 그동안 다시 시작할 수 없다. `OnStop` 이 불리지 않아 구독한 이벤트가 남을 수 있다. 다른 그래프는 정상 실행된다 | 콘솔 오류를 보고 명령을 고친다 |
+| 명령의 `OnStop` 이 예외를 던짐 | 씬을 나가는 처리(`OnExitScene`)가 중단된다 | `OnStop` 에서는 만들어지지 않았을 수 있는 값을 확인하고 쓴다 |
 | 명령 클래스 이름 변경·삭제 | Missing 노드가 된다 | `[MovedFrom]` 을 붙이거나 노드를 먼저 뺀다 |
 | `Utilites` 의 `EditorUtility` | 이 클래스를 참조하는 에디터 코드에서 `UnityEditor.EditorUtility` 를 가린다 | `UnityEditor.EditorUtility.SetDirty` 처럼 전체 이름을 쓴다 |
 | 코드로 그래프 에셋을 고침 | 창이 변경을 감지하지 못한다 | `UnityEditor.EditorUtility.SetDirty(graph)` 호출 |
