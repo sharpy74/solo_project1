@@ -10,8 +10,13 @@ public class PriorityQueue<T>
         this.comparer = comparer;
     }
 
-    private readonly List<T> heap;
+    private readonly List<T> heap = new List<T>(8);
     public int Count => heap.Count;
+
+    public void Clear()
+    {
+        heap.Clear();
+    }
 
     public bool Enqueue(T element)
     {

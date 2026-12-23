@@ -1,0 +1,19 @@
+{
+    "name": "CommandSystem",
+    "rootNamespace": "",
+    "references": [
+        "GUID:f51ebe6a0ceec4240a699833d6309b23",
+        "GUID:f429d9147d75bc54f93605ab73e77a9b",
+        "GUID:c26734135d26ed84caf76dd6ffe32ac8",
+        "GUID:4982b6dd9b072644b9a49aea34c60738"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

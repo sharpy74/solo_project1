@@ -26,6 +26,7 @@ Third-party art and demo content is under `Assets/ExternalAssets/` and `Assets/V
 
 ### Scene lifecycle (GameManager → SceneInstance)
 - `GameManager` (`ManagerWithMono`, DontDestroyOnLoad) loads `Resources/ScriptableObject/GlobalVariables` and hooks `SceneManager.activeSceneChanged`.
+- Change scenes only with `GameManager.LoadScene`. It releases the current `SceneInstance` (UI, loaded assets) before the old scene unloads, because a Single load destroys the old scene before `activeSceneChanged` fires. Calling `SceneManager.LoadScene` directly trips an assert.
 - When a scene changes, it **reflects the scene name to a C# type** (`System.Type.GetType(sceneName)`) and creates a GameObject with that `SceneInstance` subclass (`Title`, `Lobby`, `Battle`). A new scene needs a matching `SceneInstance` class with exactly the same name.
 - `SceneInstance.PreLoad()` finds the `"UI"` GameObject (`UIController`) and sets up the cameras and safe area. `OnStart()` runs only after every `PreLoadCondition` has been marked ready through `SetPreLoadState`.
 - Asset preloading: each scene has a `PreSceneLoadProcess` subclass (e.g. `BattleLoadProcess`) that lists Addressable **labels** (`IngamePrefab`, `IngameUI`, `IngameSprite`). When loading finishes, its callback calls `SetPreLoadState(PreLoadCondition.LoadAsset)`. `Release()` frees the label assets.
@@ -44,10 +45,19 @@ Third-party art and demo content is under `Assets/ExternalAssets/` and `Assets/V
 - **Adding a new subtype follows one fixed pattern:** add a value to its enum before the trailing `Length` entry (pools are sized by `(int)Enum.Length`), then add a case to the matching factory switch (`ActionDataPool.CreateActionData`, `ActionParameterPool.CreateActionParameter`, the `Entitys` pool creation, etc.), and create a matching `*SO` class if it is authored as data.
 - `BaseActionData` uses ref counting (`IncreaseRefCount` / `DecreaseRefCount`) and returns itself to the pool when the count reaches 0.
 
+### UI (UIController → UIWindowBase)
+- Code is in `Assets/Script/UIBase/`. A window derives from `UIWindowBase`, or `UIWindowBase<TParam>` when it is opened with data. Its prefab root needs `Canvas`, `CanvasGroup` and a `SafeArea` (all asserted in `Initialize`); `GraphicRaycaster` and a `UIWindowTransition` are optional. The Addressables address must equal the class name.
+- Open windows through `SceneInstance.UIController`: `OpenOrNull<T>()` opens at once; `Enqueue<T>()` shows windows one at a time, ordered by `AppearPriority` and then by request order. A window closes itself through `RequestClose()`. Closed windows are kept per type and reused; `UIController.Release()` destroys all of them.
+- Lifecycle hooks are `OnInitialize` / `OnOpen` / `OnOpened` / `OnClose` / `OnClosed` / `OnRelease`. Subscribe in `OnOpen` and unsubscribe in `OnClose`; `OnClosed` is skipped when a window is reopened while closing.
+- A hidden window has `CanvasGroup.alpha` 0. Don't disable its `Canvas` or GameObject: `overrideSorting` is ignored on a disabled `Canvas`, so prefabs must be saved with both enabled.
+- Input inside a window is not blocked during open/close transitions (`interactable` is not used because it switches buttons to their disabled color). Check `State == UIWindowState.Opened` where running twice would be a problem.
+- Sorting uses `UIWindowLayer` (HUD 0, Popup 1000, System 2000, Loading 3000): each value is the layer's first sorting order. A prefab sets `defaultLayer`, a caller may pass another layer, and a new window gets the highest order in its layer + 1. Layers are stored as numbers in prefabs, so add new ones between existing values and never renumber. Canvases nested inside a window must not use `overrideSorting`.
+- A custom `UIWindowTransition` must apply its starting state before its first `await`; `UIProgressTransition` subclasses already do.
+
 ### Other systems
 - `Addressable/`: `AddressableBundleLoader` (load/instantiate/release by name or label) and `AddressableBundleDownloader` (remote download, last tested against S3 and unchanged since; current testing is mostly local).
 - `Utilites/Tables/`: XML tables in `Assets/Tables/` (template: `Template.xml`) are converted to binary in `Resources/Tables`. A new table type needs a `TableType` enum entry, a `TRFoundation` subclass and a case in `TableFactory`.
-- `CommandSystem/`: a partial static class. Project-specific pieces go in `RequireImplement/`, and it has a custom inspector for `CommandContextContainer`. It switches between UniTask and coroutine code paths on `ENABLE_UNITASK`, which is **not** defined in this project, so the coroutine path is the one that compiles.
+- `CommandSystem/`: a partial static class. Project-specific pieces go in `RequireImplement/`, and commands are authored in the `CommandGraph` graph editor (`CommandSystem/Editor/Graph`, design in `CommandGraph_Design.md`). It switches between UniTask and coroutine code paths on `ENABLE_UNITASK`, which is **not** defined in this project, so the coroutine path is the one that compiles.
 - `UserController/`: virtual joystick and action buttons for mobile input. The camera follows the player through `ObjectFollower`, set up in `Battle.OnStart`.
 
 ## Rules
@@ -55,6 +65,7 @@ Third-party art and demo content is under `Assets/ExternalAssets/` and `Assets/V
 - Keep identifiers (class, method, variable names) in English.
 - Don't modify code outside the requested scope. Report bugs found there instead of fixing them.
 - After editing C#, compile with unity-pipeline and confirm 0 console errors.
+- Do not commit after finishing work until I explicitly approve it.
 
 ## Code Convention Rules
 - Allocation-conscious style: pre-sized collections, `for` loops over cached `Count` instead of LINQ or `foreach` in hot paths, object pools instead of `new` per use, `readonly struct` for small data carriers.

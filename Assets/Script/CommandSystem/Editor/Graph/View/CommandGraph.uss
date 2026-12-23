@@ -1,0 +1,361 @@
+/* CommandGraph 창 기본 스타일 (3단계). 세부 다듬기는 5단계에서 한다. */
+
+.command-graph-window {
+    flex-grow: 1;
+}
+
+.command-graph-window__body {
+    flex-grow: 1;
+}
+
+.command-graph-window__side {
+    min-width: 220px;
+    background-color: rgb(56, 56, 56);
+}
+
+.command-graph-window__empty {
+    flex-grow: 1;
+    -unity-text-align: middle-center;
+    color: rgb(160, 160, 160);
+}
+
+.command-graph-window__status {
+    -unity-text-align: middle-right;
+    padding-right: 8px;
+    color: rgb(200, 200, 200);
+}
+
+.command-graph-window__status--ok {
+    color: rgb(130, 200, 130);
+}
+
+.command-graph-window__status--warning {
+    color: rgb(230, 190, 90);
+}
+
+.command-graph-window__status--error {
+    color: rgb(240, 110, 100);
+}
+
+/* ---------- 캔버스 ---------- */
+
+.command-canvas {
+    flex-grow: 1;
+    overflow: hidden;
+    background-color: rgb(32, 32, 32);
+    min-width: 100px;
+}
+
+.command-grid {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    --grid-minor-color: rgba(255, 255, 255, 0.04);
+    --grid-major-color: rgba(255, 255, 255, 0.11);
+}
+
+.command-edge-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    --edge-color: rgb(200, 200, 200);
+}
+
+.command-canvas__content {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+}
+
+/* ---------- 노드 ---------- */
+
+.command-node {
+    position: absolute;
+    min-width: 160px;
+    background-color: rgb(48, 48, 48);
+    border-width: 1px;
+    border-color: rgb(20, 20, 20);
+    border-radius: 6px;
+}
+
+.command-node__header {
+    flex-direction: row;
+    align-items: center;
+    padding: 4px 8px;
+    border-top-left-radius: 5px;
+    border-top-right-radius: 5px;
+    background-color: rgb(70, 90, 120);
+}
+
+.command-node--flow .command-node__header {
+    background-color: rgb(110, 80, 130);
+}
+
+.command-node--data .command-node__header {
+    background-color: rgb(70, 115, 85);
+}
+
+.command-node--missing .command-node__header {
+    background-color: rgb(140, 50, 50);
+}
+
+.command-node__title {
+    flex-grow: 1;
+    -unity-font-style: bold;
+    color: rgb(235, 235, 235);
+}
+
+.command-node__id {
+    margin-left: 8px;
+    color: rgba(235, 235, 235, 0.55);
+    font-size: 10px;
+}
+
+.command-node__ports {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 4px 0;
+}
+
+.command-node__inputs,
+.command-node__outputs {
+    flex-direction: column;
+}
+
+.command-node__outputs {
+    align-items: flex-end;
+}
+
+.command-node--entry {
+    border-color: rgb(120, 200, 120);
+    border-width: 2px;
+}
+
+.command-node--warning {
+    border-color: rgb(230, 190, 90);
+    border-width: 2px;
+}
+
+.command-node--error {
+    border-color: rgb(240, 90, 80);
+    border-width: 2px;
+}
+
+.command-node--selected {
+    border-color: rgb(90, 170, 255);
+    border-width: 2px;
+}
+
+/* ---------- 포트 ---------- */
+
+.command-port {
+    flex-direction: row;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+}
+
+.command-port__label {
+    color: rgb(200, 200, 200);
+    font-size: 11px;
+    margin: 0 4px;
+}
+
+.command-port__connector {
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    border-width: 2px;
+    border-color: rgb(200, 200, 200);
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.command-port--connected .command-port__connector {
+    background-color: rgb(200, 200, 200);
+}
+
+/* ---------- 설정 패널 ---------- */
+
+.command-settings {
+    padding: 6px;
+}
+
+.command-settings__section {
+    margin-bottom: 8px;
+}
+
+.command-settings__section-title {
+    -unity-font-style: bold;
+    margin: 4px 0 2px 3px;
+    color: rgb(220, 220, 220);
+}
+
+.command-variable {
+    margin-bottom: 4px;
+}
+
+/* ---------- 검증 결과 ---------- */
+
+.command-issues {
+    padding: 6px;
+    border-top-width: 1px;
+    border-top-color: rgb(30, 30, 30);
+}
+
+.command-issues__title {
+    -unity-font-style: bold;
+    margin: 2px 0 4px 3px;
+    color: rgb(220, 220, 220);
+}
+
+.command-issues__item {
+    white-space: normal;
+    margin: 1px 3px;
+    padding: 2px 4px;
+    border-radius: 3px;
+}
+
+.command-issues__item--error {
+    color: rgb(240, 120, 110);
+}
+
+.command-issues__item--warning {
+    color: rgb(230, 190, 90);
+}
+
+.command-issues__item--link:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.command-issues__empty {
+    margin: 1px 3px;
+    color: rgb(150, 200, 150);
+}
+
+/* ---------- 4단계: 편집 ---------- */
+
+.command-edge-layer {
+    --edge-preview-color: rgb(110, 180, 255);
+}
+
+.command-rect-select {
+    position: absolute;
+    background-color: rgba(90, 160, 255, 0.12);
+    border-width: 1px;
+    border-color: rgba(90, 160, 255, 0.8);
+}
+
+.command-port__connector:hover {
+    border-color: rgb(255, 255, 255);
+    background-color: rgba(255, 255, 255, 0.4);
+}
+
+.command-node-inspector {
+    padding: 6px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgb(30, 30, 30);
+}
+
+.command-node-inspector__title {
+    -unity-font-style: bold;
+    margin: 4px 0 4px 3px;
+    color: rgb(220, 220, 220);
+}
+
+.command-node-inspector__message {
+    white-space: normal;
+    margin: 2px 3px;
+    color: rgb(170, 170, 170);
+}
+
+.command-node-inspector__description {
+    margin-top: 6px;
+}
+
+.command-node-inspector__description .unity-text-field__input {
+    min-height: 48px;
+    white-space: normal;
+    -unity-text-align: upper-left;
+}
+
+.managed-reference__children {
+    margin-left: 15px;
+}
+
+.variable-reference--broken .unity-button {
+    color: rgb(240, 120, 110);
+}
+
+/* ---------- 5단계: 스타일 정리 ---------- */
+
+.command-edge-layer {
+    --edge-selected-color: rgb(90, 170, 255);
+}
+
+.command-node:hover {
+    border-color: rgb(110, 110, 110);
+}
+
+/* 상태 테두리 우선순위: 실행 중 > 선택 > 오류 > 경고 > 진입 (뒤에 오는 규칙이 이긴다). */
+.command-node--entry {
+    border-color: rgb(120, 200, 120);
+    border-width: 2px;
+}
+
+.command-node--warning {
+    border-color: rgb(230, 190, 90);
+    border-width: 2px;
+}
+
+.command-node--error {
+    border-color: rgb(240, 90, 80);
+    border-width: 2px;
+}
+
+.command-node--selected {
+    border-color: rgb(90, 170, 255);
+    border-width: 2px;
+}
+
+.command-node--running {
+    border-color: rgb(120, 230, 140);
+    border-width: 3px;
+    background-color: rgb(44, 62, 48);
+}
+
+.command-node__badge {
+    margin-left: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 9px;
+    -unity-font-style: bold;
+    color: rgb(20, 20, 20);
+}
+
+.command-node__badge--error {
+    background-color: rgb(240, 110, 100);
+}
+
+.command-node__badge--warning {
+    background-color: rgb(230, 190, 90);
+}
+
+.command-node__badge--running {
+    background-color: rgb(120, 230, 140);
+}
+
+.command-graph-window__debug {
+    -unity-text-align: middle-right;
+    padding-right: 12px;
+    color: rgb(120, 230, 140);
+}
+
+.command-graph-window__debug--outdated {
+    color: rgb(230, 190, 90);
+}
