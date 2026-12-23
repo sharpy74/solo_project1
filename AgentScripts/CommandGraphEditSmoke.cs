@@ -1,6 +1,7 @@
 // CommandGraph 4단계(편집) 스모크 테스트 (설계 문서 12장 에디터 검증). 모두 Edit Mode.
 //   unity command script run --file AgentScripts/CommandGraphEditSmoke.cs --entry CommandGraphEditSmoke.Run --timeout 120
 // 끄는 도중의 편집만: --entry CommandGraphEditSmoke.RunDragCancel
+// 에디터 밖에서 파일이 바뀐 경우만: RunFileChange (Edit Mode), RunFileChangePlay (Play Mode)
 // 임시 그래프를 Assets/ScriptableObects/CommandSystem/_Smoke/ 에 만들고 끝나면 지운다(실패해도 Cleanup 으로 지울 수 있음).
 // 마지막에 샘플 그래프를 다시 연다.
 using System;
@@ -9,6 +10,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -582,6 +584,139 @@ public static class CommandGraphEditSmoke
         await Mouse(UnityEngine.EventType.MouseUp, point + offset);
         Vector2 moved = graph.FindNodeOrNull(save).Position - savePosition;
         Check("7-10 취소한 뒤에도 끌기가 되고, 주기적인 창 갱신에는 취소되지 않음", (moved - offset / canvas.Scale).sqrMagnitude < 1.0f && ERRORS.Count == 0, moved.ToString());
+    }
+
+    // ---------- 8. 에디터 밖에서 파일이 바뀜 (BUG-15) ----------
+
+    private const string SMOKE_DATA_PATH = SMOKE_FOLDER + "/EditSmokeGraph_Data.asset";
+
+    private static async Task WriteFile(string path, string text)
+    {
+        System.IO.File.WriteAllText(path, text);
+        AssetDatabase.Refresh();
+        await Task.Delay(500);
+    }
+
+    private static int SettingsIdentifier()
+    {
+        PropertyField field = window.rootVisualElement.Query<PropertyField>().Where(f => f.bindingPath == "identifier").First();
+        return field.Q<IntegerField>().value;
+    }
+
+    private static CommandGraphWindow[] OpenFileGraph(out CommandGraph previous)
+    {
+        CommandGraphWindow[] opened = Resources.FindObjectsOfTypeAll<CommandGraphWindow>();
+        previous = opened.Length > 0 && opened[0].Canvas != null ? opened[0].Canvas.Graph : null;
+
+        Cleanup();
+        EnsureFolder(SMOKE_FOLDER);
+        graph = ScriptableObject.CreateInstance<CommandGraph>();
+        graph.Identifier = 91002;
+        graph.AutoExportOnSave = false;
+        graph.ExcludeFromBuildCheck = true;
+        int save = graph.AddNode(new SavePoint(), new Vector2(200, 0));
+        int end = graph.AddNode(new End(), new Vector2(500, 0));
+        graph.FindNodeOrNull(save).Description = "before";
+        graph.Connect(CommandGraph.START_NODE_ID, 0, save);
+        graph.Connect(save, 0, end);
+        AssetDatabase.CreateAsset(graph, SMOKE_PATH);
+        AssetDatabase.SaveAssetIfDirty(graph);
+        window = CommandGraphWindow.Open(graph);
+        model = window.EditModel;
+        return opened;
+    }
+
+    private static void CloseFileGraph(CommandGraphWindow[] opened, CommandGraph previous)
+    {
+        if (previous != null) CommandGraphWindow.Open(previous);
+        else if (opened.Length == 0) window.Close();
+        Cleanup();
+    }
+
+    /// <summary>Edit Mode. 창을 연 채 그래프와 데이터 파일을 밖에서 바꾼다.</summary>
+    public static async Task<string> RunFileChange()
+    {
+        if (Application.isPlaying) return "Edit Mode 에서 실행해야 합니다.";
+        CommandGraphWindow[] opened = OpenFileGraph(out CommandGraph previous);
+        CommandGraphExporter.Export(graph, true, out _);
+        await Settle();
+        await Task.Delay(300);
+        ERRORS.Clear();
+        Application.logMessageReceived += CaptureError;
+
+        CommandGraphCanvas canvas = window.Canvas;
+        int save = FindNodeId(CommandContextType.SavePoint);
+        int end = FindNodeId(CommandContextType.End);
+        string original = System.IO.File.ReadAllText(SMOKE_PATH);
+        string originalData = System.IO.File.ReadAllText(SMOKE_DATA_PATH);
+        bool isUpToDate = window.StatusText.StartsWith("최신");
+        window.Selection.Set(save);
+        await Task.Delay(100);
+
+        // 위치, 식별자, 설명이 바뀐 파일
+        await WriteFile(SMOKE_PATH, original.Replace("{x: 200, y: 0}", "{x: 260, y: 40}").Replace("identifier: 91002", "identifier: 91003").Replace("description: before", "description: after"));
+        CommandNodeView view = canvas.FindNodeViewOrNull(save);
+        Check("8-1 그래프 파일이 바뀌면 화면과 상태 갱신", isUpToDate && view.style.left.value.value == 260.0f && window.StatusText.StartsWith("export 필요"), $"{view.style.left.value.value} {window.StatusText}");
+        string description = window.NodeInspector.Q<TextField>("").value;
+        Check("8-2 노드 인스펙터와 설정 패널 갱신", description == "after" && SettingsIdentifier() == 91003, $"{description} {SettingsIdentifier()}");
+        await Task.Delay(600);
+        Check("8-3 한 번만 갱신하고 그래프를 고치지 않음", ReferenceEquals(view, canvas.FindNodeViewOrNull(save)) && !UnityEditor.EditorUtility.IsDirty(graph));
+
+        await WriteFile(SMOKE_PATH, original);
+        Check("8-4 되돌리면 다시 최신", canvas.FindNodeViewOrNull(save).style.left.value.value == 200.0f && window.StatusText.StartsWith("최신"), window.StatusText);
+
+        // 데이터 파일
+        await WriteFile(SMOKE_DATA_PATH, System.Text.RegularExpressions.Regex.Replace(originalData, "sourceHash: \\w+", "sourceHash: old"));
+        Check("8-5 데이터 파일이 바뀌면 상태 갱신", window.StatusText.StartsWith("export 필요"), window.StatusText);
+        await WriteFile(SMOKE_DATA_PATH, originalData);
+        bool isRestored = window.StatusText.StartsWith("최신");
+        AssetDatabase.DeleteAsset(SMOKE_DATA_PATH);
+        await Task.Delay(500);
+        Check("8-6 데이터를 지우면 상태 갱신", isRestored && window.StatusText.StartsWith("export 필요 (데이터 없음)"), window.StatusText);
+
+        // 끄는 도중 노드가 사라진 파일
+        int a = original.IndexOf("  - id: " + end);
+        int b = original.IndexOf("  edges:");
+        string removed = original.Substring(0, a) + "  edges: []" + original.Substring(original.IndexOf("\n  variables:"));
+        window.Selection.Set(end);
+        await Task.Delay(100);
+        Vector2 point = HeaderPoint(end);
+        await Mouse(UnityEngine.EventType.MouseDown, point);
+        await Mouse(UnityEngine.EventType.MouseDrag, point + new Vector2(20, 10));
+        await Mouse(UnityEngine.EventType.MouseDrag, point + new Vector2(40, 20));
+        await WriteFile(SMOKE_PATH, removed);
+        await Mouse(UnityEngine.EventType.MouseUp, point + new Vector2(40, 20));
+        Check("8-7 끌던 노드가 파일에서 사라져도 오류 없이 갱신", a > 0 && b > a && graph.Nodes.Count == 2 && canvas.NodeViewCount == 2 && window.Selection.Count == 0 && ERRORS.Count == 0, $"{graph.Nodes.Count} {canvas.NodeViewCount} {window.Selection.Count} " + string.Join(" / ", ERRORS));
+
+        // 평소 편집과 저장
+        model.MoveNodes(new[] { save }, new[] { new Vector2(320, 0) });
+        AssetDatabase.SaveAssetIfDirty(graph);
+        await Task.Delay(500);
+        view = canvas.FindNodeViewOrNull(save);
+        await Task.Delay(600);
+        Check("8-8 편집하고 저장한 뒤에는 갱신이 반복되지 않음", ReferenceEquals(view, canvas.FindNodeViewOrNull(save)) && view.style.left.value.value == 320.0f && ERRORS.Count == 0);
+
+        Application.logMessageReceived -= CaptureError;
+        CloseFileGraph(opened, previous);
+        return Finish();
+    }
+
+    /// <summary>Play Mode. 화면만 갱신되고 재생은 계속되는지 본다.</summary>
+    public static async Task<string> RunFileChangePlay()
+    {
+        if (!Application.isPlaying) return "Play Mode 에서 실행해야 합니다.";
+        CommandGraphWindow[] opened = OpenFileGraph(out CommandGraph previous);
+        await Settle();
+        await Task.Delay(300);
+        ERRORS.Clear();
+        Application.logMessageReceived += CaptureError;
+        int save = FindNodeId(CommandContextType.SavePoint);
+        await WriteFile(SMOKE_PATH, System.IO.File.ReadAllText(SMOKE_PATH).Replace("{x: 200, y: 0}", "{x: 260, y: 40}"));
+        Application.logMessageReceived -= CaptureError;
+        float x = window.Canvas.FindNodeViewOrNull(save).style.left.value.value;
+        Check("8P-1 Play Mode 중에도 화면 갱신, 재생 유지", x == 260.0f && Application.isPlaying && !UnityEditor.EditorUtility.IsDirty(graph) && ERRORS.Count == 0, $"{x} " + string.Join(" / ", ERRORS));
+        CloseFileGraph(opened, previous);
+        return Finish();
     }
 
     private static void TestCreateMenuTypes()

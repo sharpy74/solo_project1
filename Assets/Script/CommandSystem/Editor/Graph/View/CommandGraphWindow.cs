@@ -43,6 +43,10 @@ public sealed class CommandGraphWindow : EditorWindow
     private readonly CommandGraphSelection selection = new CommandGraphSelection();
     private readonly CommandGraphDebugHighlighter debugHighlighter = new CommandGraphDebugHighlighter();
     private int cachedDirtyCount = -1;
+
+    // 에디터 밖에서 파일이 바뀌면 dirty 횟수는 그대로라 파일 해시로 확인한다.
+    private Hash128 cachedGraphFileHash;
+    private Hash128 cachedDataFileHash;
     private string boundGraphGuid;
 
     /// <summary>마지막 Refresh 에서 계산한 그래프 해시. 검증 오류면 null. 디버그 표시가 데이터와 비교한다.</summary>
@@ -262,7 +266,11 @@ public sealed class CommandGraphWindow : EditorWindow
             return;
         }
 
+        // 아래에서 예외가 나도 Poll 이 같은 갱신을 반복하지 않도록 먼저 기록한다.
         cachedDirtyCount = UnityEditor.EditorUtility.GetDirtyCount(graph);
+        cachedGraphFileHash = GetFileHash(graph);
+        cachedDataFileHash = GetFileHash(graph.ExportTarget);
+
         selection.RemoveMissing(graph);
         canvas.Rebuild(graph);
         nodeInspector.SetTarget(graph, selection);
@@ -309,7 +317,7 @@ public sealed class CommandGraphWindow : EditorWindow
         }
     }
 
-    /// <summary>에셋 삭제와 데이터 변경을 주기적으로 확인한다.</summary>
+    /// <summary>에셋 삭제와 편집, 에디터 밖에서 바뀐 그래프·데이터 파일을 주기적으로 확인한다.</summary>
     private void Poll()
     {
         // 에셋이 삭제되면 Unity 의 null 비교가 true 가 된다. 파괴된 참조도 null 과 같게 비교되므로
@@ -334,6 +342,18 @@ public sealed class CommandGraphWindow : EditorWindow
         {
             Refresh(true);
         }
+        else if (GetFileHash(graph) != cachedGraphFileHash || GetFileHash(graph.ExportTarget) != cachedDataFileHash)
+        {
+            // 끌던 노드가 바뀐 파일에는 없을 수 있다. 파일 내용을 그대로 보여 주기만 하고 연결 정리로 고치지 않는다.
+            canvas.CancelDrag();
+            Refresh(false);
+        }
+    }
+
+    /// <summary>에셋 파일의 해시. 데이터가 없으면(null) 빈 해시다.</summary>
+    private static Hash128 GetFileHash(Object asset)
+    {
+        return AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(asset));
     }
 
     private void OnUndoRedo()

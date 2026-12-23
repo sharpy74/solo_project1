@@ -1037,16 +1037,13 @@ public sealed class EnemyCountCondition : CommandCondition
 | 명령의 `OnStop` 이 예외를 던짐 | 씬을 나가는 처리(`OnExitScene`)가 중단된다 | `OnStop` 에서는 만들어지지 않았을 수 있는 값을 확인하고 쓴다 |
 | 명령 클래스 이름 변경·삭제 | Missing 노드가 된다 | `[MovedFrom]` 을 붙이거나 노드를 먼저 뺀다 |
 | `Utilites` 의 `EditorUtility` | 이 클래스를 참조하는 에디터 코드에서 `UnityEditor.EditorUtility` 를 가린다 | `UnityEditor.EditorUtility.SetDirty` 처럼 전체 이름을 쓴다 |
+| 저장하지 않은 그래프의 파일이 밖에서 바뀜(git 되돌리기 등) | Unity 가 파일 내용으로 덮어써 저장하지 않은 편집이 사라진다. 열려 있는 창에는 바뀐 내용이 보인다 | 저장한 뒤 git 작업을 한다 |
+| Play Mode 중 `_Data` 파일이 밖에서 바뀜(git 되돌리기 등) | 실행 중인 그래프가 읽는 데이터가 바뀌어 노드를 건너뛰거나 예외가 날 수 있다 | Play Mode 를 끝낸 뒤 git 작업을 한다 |
 | 코드로 그래프 에셋을 고침 | 창이 변경을 감지하지 못한다 | `UnityEditor.EditorUtility.SetDirty(graph)` 호출 |
 | Enter Play Mode 에서 Domain Reload 를 끔 | 이전 실행의 상태(실행 중인 그래프, 로드 여부)가 다음 Play 에 남는다 | Domain Reload 를 켜 둔다. 꺼야 하면 모듈에 정적 상태 초기화가 필요하다 |
 | 진행 저장소를 바꿈 | 이전 저장소의 기록은 옮겨지지 않는다. 그래프 실행 중에 바꾸면 Assert | 첫 씬에 들어가기 전에 바꾼다(13.6) |
 
-### 아직 고치지 않은 버그 (2026-12-24)
-| 번호 | 현상 | 피하는 방법 |
-|---|---|---|
-| BUG-15 | git 되돌리기 등으로 그래프 파일이 바뀌어도 열려 있는 창에 반영되지 않고 "최신" 으로 보인다 | 창을 닫았다 다시 연다 |
-
-일시정지와 관련된 BUG-04, 17 은 위 표의 "일시정지를 풀지 않고 씬 전환" 과 "일시정지 중 다른 코드가 게임 속도를 바꿈" 이다.
+아직 고치지 않은 버그 중 일시정지와 관련된 BUG-04, 17 은 위 표의 "일시정지를 풀지 않고 씬 전환" 과 "일시정지 중 다른 코드가 게임 속도를 바꿈" 이다.
 
 ---
 
