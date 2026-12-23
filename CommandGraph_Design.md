@@ -2,6 +2,16 @@
 
 > 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **1~7단계 전체 구현 완료(2026-11-29), 런타임 Undo 제거(2026-12-07, 9.9)** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
+> **이 문서에서 지금과 다른 부분 (2026-12-23, 모듈 분리)** — 아래 본문은 당시의 결정 기록이라 고치지 않았다. 다음 내용은 `CommandSystem_Module_Design.md` 가 우선한다. 사용법은 `CommandSystem_Manual.md` 를 본다.
+>
+> | 이 문서의 내용 | 지금 |
+> |---|---|
+> | `RequireImplement/` 폴더 | 없어졌다. 프로젝트 몫은 `Assets/Script/CommandSystemProject/` 에 있다 |
+> | `CommandContextFlag`(`BlockBackspace`, `MoveNextImmediate`) | 삭제했다. 뒤로가기 차단은 `blockBackInput` 과 `CommandSystem.IsBackInputBlocked` 로 한다 |
+> | `WaitEnterScene`, `WaitForSeconds` 명령 | 모듈에서 뺐다. 프로젝트가 만든다 |
+> | 진행 저장소 교체는 구현체를 바꿔 끼운다(6장) | 프로젝트가 `CommandSystem.SetProgressStore` 로 등록한다. 기본은 그대로 JSON 파일이다 |
+> | `CommandSystem.Impl.cs`, `TimeManager`/`GameTime` 일시정지 | 삭제했다. 프로젝트가 `ICommandSystemHost` 를 등록한다 |
+
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)
 1. 이 문서가 **단일 기준(source of truth)** 이다. 대화 기록이 없어도 이 문서와 `CLAUDE.md` 만으로 작업한다. 둘이 충돌하면 `CLAUDE.md` 의 규칙이 우선이다.
 2. 아래 진행 현황 표에서 첫 "대기" 단계를 찾고, 10장의 해당 단계 범위만 구현한다. 한 번에 여러 단계를 진행하지 않는다.

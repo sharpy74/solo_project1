@@ -1,6 +1,6 @@
 # CommandSystem 모듈 분리 설계
 
-> 작성일: 2026-12-23 / 상태: **4단계까지 구현 완료, 5단계 대기** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
+> 작성일: 2026-12-23 / 상태: **1~6단계 완료** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
 
 ## 1. 목표
 `Assets/Script/CommandSystem/` 을 다른 프로젝트에서도 **모듈 코드를 고치지 않고** 쓸 수 있게 한다(git 서브모듈로 옮길 수 있는 상태).
@@ -139,6 +139,11 @@ public interface ICommandSystemHost
 | `GameTime` | 4.2 로 없어졌다 |
 | `using UnityEngine.Identifiers` | 쓰는 코드가 없어 삭제 (`CommandSystem.cs`, `CommandFunctionHandles.cs`) |
 
+### 4.5 진행 저장소 교체
+- 저장소는 `ICommandProgressStore` 로 분리되어 있었지만 구현체가 `CommandSystem` 안에 고정되어, 바꾸려면 모듈을 고쳐야 했다.
+- `CommandSystem.SetProgressStore(store)` 로 등록한다. 등록하지 않으면 `JsonFileCommandProgressStore` 를 쓴다 (사용자, 2026-12-23).
+- 그래프 실행 중에는 바꿀 수 없다(Assert). 한 그래프의 기록이 두 저장소로 나뉘는 것을 막기 위해서다. 이전 저장소의 기록은 옮기지 않는다.
+
 ## 5. 진행 단계
 단계마다 컴파일과 스모크 시험을 하고, 확인받은 뒤 따로 커밋한다.
 
@@ -148,7 +153,8 @@ public interface ICommandSystemHost
 | 2 | 완료 (2026-12-23) | `ICommandSystemHost` 추가, `Impl.cs` 삭제, `GameTime` 참조 제거 | `CommandSystem`, `ICommandSystemHost`, asmdef, `AgentScripts/CommandGraphSmoke` |
 | 3 | 완료 (2026-12-23) | enum 2개 이동, `.asmref` 추가, 대기 명령 2개 삭제 | 파일 이동, `Command/`, `AgentScripts` |
 | 4 | 완료 (2026-12-23) | 쓰지 않는 참조 제거. `Addressable` 등은 함께 배포하기로 결정(4.4) | `CommandSystem`, `CommandFunctionHandles` |
-| 5 | 대기 | 매뉴얼·설계 문서 갱신. 매뉴얼에 "새 프로젝트에 설치하기" 추가(4.3, 4.4) | `CommandSystem_Manual.md`, `CommandGraph_Design.md` |
+| 5 | 완료 (2026-12-23) | 매뉴얼을 모듈용으로 새로 작성(설치 방법 포함, 이 저장소 전용 내용은 부록 B 로 분리). `CommandGraph_Design.md` 에 바뀐 부분 표시 | `CommandSystem_Manual.md`, `CommandGraph_Design.md` |
+| 6 | 완료 (2026-12-23) | 진행 저장소를 프로젝트가 등록할 수 있게 `SetProgressStore` 추가(4.5) | `CommandSystem`, `ICommandProgressStore`, `AgentScripts/CommandGraphSmoke` |
 
 git 서브모듈로 실제로 떼어 내는 일(저장소 생성, 문서와 `AgentScripts` 배치)은 이 문서의 범위 밖이다.
 
@@ -157,7 +163,7 @@ git 서브모듈로 실제로 떼어 내는 일(저장소 생성, 문서와 `Age
 | 항목 | 내용 |
 |---|---|
 | 기존 그래프 | 1단계 뒤 내용 해시가 바뀌어 한 번 "export 필요"로 표시된다. 다시 export 하면 된다. SavePoint 로 저장된 위치는 버전이 올라가 처음부터 시작한다 |
-| `.asmref` 없이 enum 만 만든 경우 | 모듈이 컴파일되지 않는다. 매뉴얼의 설치 순서에 만들 파일 3개와 내용을 적는다(5단계) |
+| `.asmref` 없이 enum 만 만든 경우 | 모듈이 컴파일되지 않는다. 매뉴얼의 설치 순서에 만들 파일 3개와 내용을 적었다(매뉴얼 2.2) |
 | BUG-04, 17 | 2단계 뒤에도 남는다. 속도 쪽(BUG-17)은 프로젝트의 구현체에서, 씬 이동 정리(BUG-04)는 모듈에서 고치게 된다 |
 
 ## 7. 확인할 것

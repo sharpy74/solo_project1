@@ -1,37 +1,25 @@
-# CommandSystem 사용 매뉴얼
+# CommandSystem 매뉴얼
 
-> 대상: Unity 6000.3.29f1 / 브랜치 `CommandSystemRefactor` (1~6단계 구현 완료, 2026-11-29 기준)
-> 근거 자료: `Assets/Script/CommandSystem/` 코드, `CommandGraph_Design.md`(설계 기준), `Claude_Log/2026-11-29/`(단계별 작업 기록)
-> 이 문서는 나중에 만화·그림 자료로 옮길 것을 고려해 장마다 **장면 메모**를 달았다. 부록 B 에 전체 에피소드 구성안이 있다.
+튜토리얼, 연출, 이벤트처럼 **"무엇을 어떤 순서로 할지"** 를 노드 그래프로 그려서 실행하는 Unity 모듈이다.
+이 문서는 모듈을 쓰는 어느 프로젝트에서나 통하는 내용만 담는다. 이 저장소에만 해당하는 내용은 부록 B 에 있다.
 
----
+- 확인한 환경: Unity 6000.3.29f1, UniTask, Addressables 2.10.3 (2026-12-23)
+- 왜 이렇게 만들었는지: `CommandGraph_Design.md`(그래프), `CommandSystem_Module_Design.md`(모듈 분리)
 
 ## 목차
-1. CommandSystem 한눈에 보기
-2. 왜 이렇게 만들었나 (설계 기조)
-3. 핵심 용어
-4. 빠른 시작: 첫 그래프 만들고 실행하기
-5. 그래프 창 사용법
-6. 노드 레퍼런스
-7. 조건과 그래프 변수
-8. 흐름 패턴 레시피
-9. 진행 저장과 재개
-10. Export 와 빌드
-11. 검증 메시지 사전
-12. 게임 코드에서 사용하기 (프로그래머)
-13. 새 명령·조건 만들기 (프로그래머)
-14. Play Mode 디버그
-15. 주의 사항과 알려진 제약
-16. 자주 묻는 질문
-- 부록 A. 파일 구조
-- 부록 B. 이미지화(만화) 구성안
+| 하려는 일 | 장 |
+|---|---|
+| **처음 시작한다** | 1. 한눈에 보기 · 2. 새 프로젝트에 설치하기 · 3. 핵심 용어 · 4. 빠른 시작 |
+| **그래프를 만든다** (데이터 작업자) | 5. 그래프 창 사용법 · 6. 노드 레퍼런스 · 7. 조건과 그래프 변수 · 8. 흐름 패턴 레시피 · 9. 진행 저장과 재개 · 10. Export 와 빌드 · 11. 검증 메시지 사전 · 12. Play Mode 디버그 |
+| **게임 코드와 잇는다** (프로그래머) | 13. 게임 코드에서 사용하기 · 14. 새 명령·조건 만들기 |
+| **막혔다** | 11. 검증 메시지 사전 · 15. 주의 사항과 알려진 제약 · 16. 자주 묻는 질문 |
+| **부록** | A. 파일 구조 · B. 이 저장소의 상태 · C. 이미지화(만화) 구성안 |
+
+장 끝의 **장면 메모** 는 나중에 이 문서를 만화·그림 자료로 옮길 때 쓰는 메모다(부록 C).
 
 ---
 
-## 1. CommandSystem 한눈에 보기
-
-CommandSystem 은 튜토리얼, 연출, 이벤트 시퀀스처럼 **"무엇을 어떤 순서로 할지"** 를 노드 그래프로 그려서 실행하는 시스템이다.
-블루프린트처럼 노드를 잇고, 분기(Branch)와 병렬(Parallel)까지 표현할 수 있다.
+## 1. 한눈에 보기
 
 작업은 세 단계로 흘러간다.
 
@@ -43,30 +31,113 @@ CommandSystem 은 튜토리얼, 연출, 이벤트 시퀀스처럼 **"무엇을 �
 │ 노드 위치·연결    │        │ 실행에 필요한 배열만   │        │     └ CommandExecution(흐름)│
 └──────────────────┘        └──────────────────────┘        └───────────────────────────┘
    데이터 작업자가 편집        저장하면 자동 생성/갱신          게임 코드가 identifier 로 시작
-                              Addressables 라벨 CommandData
 ```
 
-- 데이터 작업자는 ①만 하면 된다. 저장하면 ②가 자동으로 된다.
-- 프로그래머는 ③에서 `CommandSystem.CreateNewCommandBehaviour(identifier)` 를 부르고, 필요한 명령 노드를 코드로 추가한다.
+- **데이터 작업자**는 ①만 하면 된다. 저장하면 ②가 자동으로 된다.
+- **프로그래머**는 ③에서 `CommandSystem.CreateNewCommandBehaviour(identifier)` 를 부르고, 게임에 필요한 명령을 만든다.
+
+### 1.1 모듈과 프로젝트의 몫
+| | 모듈이 준다 | 프로젝트가 만든다 |
+|---|---|---|
+| 명령 | 기본 명령 7개: 시작·분기·병렬·합류·종료, 변수 변경, 진행 저장 | 시간 대기, 말풍선처럼 게임마다 다른 명령 |
+| 조건 | 고정값, 그래프 변수 비교 | 남은 적 수처럼 게임 상태를 보는 조건 |
+| 일시정지 | 겹친 요청을 세는 일 | 실제로 게임을 멈추고 재개하는 방법 |
+| 뒤로가기 막기 | 지금 막아야 하는지 알려 주기 | 뒤로가기 입력 처리 |
+| 진행 저장 | JSON 파일에 저장 | (원하면) 자체 세이브 시스템에 저장 |
+
+### 1.2 알아 둘 원칙
+| 원칙 | 사용자에게 주는 영향 |
+|---|---|
+| 편집용(그래프)과 실행용(데이터)이 따로 있다 | 그래프를 고치면 export 되어야 게임에 반영된다(저장 시 자동). 노드 위치 같은 편집 정보는 빌드에 들어가지 않는다 |
+| 에셋은 실행 중에 바뀌지 않는다 | 같은 그래프를 동시에 여러 번 실행할 수 있다 |
+| 실수는 편집 단계에서 잡는다 | 오류가 있는 그래프는 export 되지 않고, 빌드 전에 다시 검사한다 |
 
 > **장면 메모** — 작가(데이터 작업자)가 설계도(그래프)를 그린다 → 인쇄소(Export)가 실행용 대본(데이터)을 찍어낸다 → 무대 감독(CommandSystem)이 대본을 받아 배우(흐름)를 무대에 올린다.
 
 ---
 
-## 2. 왜 이렇게 만들었나 (설계 기조)
+## 2. 새 프로젝트에 설치하기 (프로그래머)
 
-자세한 근거는 `CommandGraph_Design.md` 에 있다. 사용자 입장에서 알아 둘 원칙만 정리한다.
+CommandSystem 을 다른 Unity 프로젝트에서 쓰는 순서다. CommandSystem 폴더의 코드는 고치지 않는다.
 
-| 원칙 | 의미 | 사용자에게 주는 영향 |
-|---|---|---|
-| **편집용과 실행용 분리** | 그래프 에셋(`CommandGraph`)은 에디터 전용이다. 런타임은 export 된 데이터(`CommandGraphData`)만 읽는다. | 그래프를 고치면 반드시 export 되어야 게임에 반영된다(저장 시 자동). 노드 위치 같은 편집 정보는 빌드에 들어가지 않는다. |
-| **에셋은 런타임에 절대 수정하지 않는다** | 실행 상태는 runner 와 흐름(execution)이 가진다. | 같은 그래프를 동시에 여러 번 실행할 수 있다. Play Mode 중에 에셋이 오염되지 않는다. |
-| **노드 ID + 포트 기반 흐름** | 예전의 "리스트 인덱스로 다음 칸 이동" 대신 "이 노드의 이 출력이 저 노드로" 를 저장한다. | 분기·병렬·합류를 그릴 수 있다. YAML 머지 충돌에도 연결이 덜 깨진다. |
-| **정식 API 로 직접 구현** | GraphView 나 Graph Toolkit 같은 실험·교체 중인 유니티 그래프 도구를 쓰지 않고 UI Toolkit 정식 API 로 만들었다. | 유니티 버전이 올라가도 에디터가 갑자기 깨질 위험이 낮다. |
-| **실수는 편집 단계에서 잡는다** | 검증기가 그래프를 상시 검사하고, 오류가 있으면 export 를 막고, 빌드 전에 최신 여부를 다시 검사한다. | 오류가 있는 그래프는 게임에 들어가지 않는다. 빌드가 막히면 11장의 메시지를 보고 고친다. |
-| **할당을 줄인다** | 흐름·상태 객체는 풀링하고, 변수는 이름이 아니라 타입별 인덱스 배열로 다룬다. | 명령을 새로 만들 때 이 규칙을 따라야 한다(13장). |
+### 2.1 준비
+1. 패키지를 설치한다: **UniTask**(`com.cysharp.unitask`), **Addressables**(`com.unity.addressables`).
+2. 폴더 4개를 `.meta` 파일까지 함께 가져온다.
 
-> **장면 메모** — 옛 방식: 한 줄짜리 할 일 목록(리스트)을 넘기는 사람. 새 방식: 철도 노선도처럼 갈림길·복선이 있는 지도를 펼친다.
+| 폴더 | 필요한 이유 |
+|---|---|
+| `CommandSystem` | 본체 |
+| `Addressable` | 그래프 데이터 로드 |
+| `Singleton` | `AddressableBundleLoader` 가 상속한다 |
+| `Utilites` | `Addressable` 과 그래프 인스펙터가 쓴다 |
+
+3. `Window > Asset Management > Addressables > Groups` 에서 Addressables 설정을 만든다. `CommandData` 그룹과 라벨은 첫 export 때 자동으로 생긴다.
+
+### 2.2 프로젝트 폴더 만들기
+가져온 폴더만으로는 컴파일되지 않는다. 프로젝트마다 다른 enum 2개를 직접 만들어야 하기 때문이다. `Assets/Script/CommandSystemProject/` 처럼 **CommandSystem 폴더 밖에** 폴더를 만들고 파일 3개를 넣는다.
+
+`CommandSystem.asmref` — 이 폴더의 코드를 CommandSystem 어셈블리에 포함시킨다. 내용을 그대로 쓴다.
+```json
+{
+    "reference": "GUID:3b16165a026037e47ba259f876dc0861"
+}
+```
+
+`CommandContextType.cs`
+```csharp
+public enum CommandContextType
+{
+    // 모듈 필수 값: 지우지 않는다.
+    SavePoint,
+    SetVariable,
+    Branch,
+    Parallel,
+    Join,
+    End,
+    Start,
+
+    // 프로젝트 값: 새 명령을 만들 때마다 아래에 추가한다.
+}
+```
+
+`CommandResetFlag.cs`
+```csharp
+public enum CommandResetFlag
+{
+    // 모듈 필수 값: 새 그래프의 기본값이다.
+    None = 0,
+
+    // 프로젝트 값: 숫자를 지정해 추가한다. 에셋에 숫자로 저장되므로 이미 쓴 숫자는 바꾸지 않는다.
+}
+```
+
+### 2.3 게임 코드 연결
+| 순서 | 호출 | 때 | 하는 일 |
+|---|---|---|---|
+| 1 | `AddressableBundleLoader.Instance.InitInstance()` | 게임 시작 때 한 번 | 데이터 로더 준비 |
+| 2 | `CommandSystem.SetHost(...)` | 게임 시작 때 한 번. 일시정지나 `Reset Flag` 를 쓸 때만 필요하다(13.5) | 게임마다 다른 처리 등록 |
+| 3 | `CommandSystem.SetProgressStore(...)` | 게임 시작 때 한 번. 진행을 JSON 파일이 아닌 곳에 저장할 때만 필요하다(13.6) | 진행 저장소 변경 |
+| 4 | `CommandSystem.OnEnterScene(this)` | 씬에 들어갈 때마다. 씬이 끝날 때까지 살아 있는 `MonoBehaviour` 를 넘긴다 | 시간 대기에 쓸 코루틴 객체 지정. 처음 부를 때 데이터 로드 시작 |
+| 5 | `CommandSystem.NotifySceneStarted()` | 씬 준비가 끝났을 때 | 씬 준비를 기다리던 흐름 진행 |
+| 6 | `CommandSystem.OnExitScene()` | 씬을 나가기 **직전**. 4에서 넘긴 객체가 파괴되기 전에 불러야 한다 | 실행 중인 그래프 전부 정지·정리 |
+
+이 저장소의 연결 위치는 부록 B.1 에 있다.
+
+### 2.4 확인
+1. 콘솔 에러가 0 인지 본다.
+2. 4장을 따라 그래프를 만들고 저장한다. 상태가 "최신" 이 되고 `_Data.asset` 이 생기면 된다.
+3. Play Mode 에서 `CreateNewCommandBehaviour` 로 시작해 `true` 가 나오는지 본다.
+4. 기다리는 명령이 필요하면 14.5 의 코드를 넣는다.
+
+### 2.5 자주 나는 문제
+| 증상 | 원인 |
+|---|---|
+| `CommandContextType` 이나 `CommandResetFlag` 를 찾을 수 없다는 컴파일 오류 | `.asmref` 가 없거나, enum 과 다른 폴더에 있다 |
+| `CommandContextType` 에 `Branch` 등이 없다는 컴파일 오류 | enum 에서 모듈 필수 값이 빠졌다 |
+| `OnEnterScene` 에서 `NullReferenceException` | `InitInstance()` 를 먼저 부르지 않았다 |
+| "Addressables 설정이 없어 데이터 에셋을 등록하지 못했습니다" | 2.1 의 3번을 하지 않았다 |
+
+> **장면 메모** — 새 도시에 철도를 놓는 에피소드. 기관차와 선로(폴더 4개)는 가져오고, 역무원 명부(enum)는 그 도시가 직접 만든다.
 
 ---
 
@@ -78,7 +149,9 @@ CommandSystem 은 튜토리얼, 연출, 이벤트 시퀀스처럼 **"무엇을 �
 | 데이터 | `CommandGraphData` | 실행용 에셋. 그래프 옆에 `{그래프이름}_Data.asset` 으로 생긴다. 직접 고치지 않는다. |
 | 식별자 | `identifier` (int) | 게임 코드가 그래프를 찾는 번호. 프로젝트 안에서 겹치면 안 된다. 새 그래프는 기존 그래프 최대값 + 1 로 자동 지정된다(생성 시 1회). |
 | Start 노드 | `Start` | 그래프를 만들면 처음부터 있는 시작 노드(ID 1). 추가·삭제·복사할 수 없고 입력 포트가 없다. 기본 진입 노드다. |
-| 노드 / 명령 | `CommandContext` | 그래프의 칸 하나. "N초 기다리기", "변수 바꾸기" 같은 동작 하나를 한다. |
+| 노드 / 명령 | `CommandContext` | 그래프의 칸 하나. "변수 바꾸기", "진행 저장" 같은 동작 하나를 한다. |
+| 기본 명령 | — | CommandSystem 에 들어 있는 명령 7개(6장). |
+| 프로젝트 명령 | — | 프로젝트가 필요해서 직접 만든 명령. 시간 대기, 말풍선 표시처럼 게임마다 다른 동작이다(14장). |
 | 포트 | — | 노드의 연결 지점. 입력 포트는 노드당 1개, 출력 포트는 노드 종류에 따라 0~N개. |
 | 연결 | `CommandGraphEdge` | 출력 포트 → 다른 노드의 입력. **출력 포트 하나에는 연결 하나만** 둘 수 있다. |
 | 진입 노드 | `entryNodeId` | 그래프가 시작되는 노드. 초록 테두리로 표시된다. 기본은 Start. 디버깅용으로 다른 노드로 바꿀 수 있지만 빌드에는 Start 만 허용된다. |
@@ -88,7 +161,7 @@ CommandSystem 은 튜토리얼, 연출, 이벤트 시퀀스처럼 **"무엇을 �
 | 병렬 구간 | — | `Parallel` 부터 그 짝 `Join` 까지. |
 | 진행 정책 | `CommandProgressPolicy` | 다시 시작할 때 처음부터인지(`AlwaysFromStart`), 저장 지점부터인지(`ResumeFromSavePoint`). |
 | SavePoint | `SavePoint` | 진행 위치와 변수 값을 저장하는 노드. |
-| 진행 저장소 | `ICommandProgressStore` | 저장 위치·완료 기록을 보관하는 곳. 현재는 JSON 파일(`persistentDataPath/CommandProgress/{identifier}.json`). |
+| 진행 저장소 | `ICommandProgressStore` | 저장 위치·완료 기록을 보관하는 곳. 기본은 JSON 파일(`persistentDataPath/CommandProgress/{identifier}.json`)이고 바꿀 수 있다(13.6). |
 
 > **장면 메모** — 흐름(Execution)을 노선도 위를 달리는 작은 기차로 그리면 이후 모든 장이 쉬워진다. Parallel = 기차가 여러 대로 나뉨, Join = 역에서 서로를 기다림, End = 종착역.
 
@@ -96,7 +169,8 @@ CommandSystem 은 튜토리얼, 연출, 이벤트 시퀀스처럼 **"무엇을 �
 
 ## 4. 빠른 시작: 첫 그래프 만들고 실행하기
 
-"씬 준비가 끝나면 2초 기다렸다가 끝나는" 그래프를 만든다.
+"변수 `count` 를 1 로 바꾸고 끝나는" 그래프를 만든다. 기본 명령만 쓰므로 바로 따라 할 수 있다.
+기다리는 명령(시간 대기, 씬 준비 대기)은 프로젝트가 만든다. 만드는 방법은 14.5 에 있다.
 
 ### 4.1 그래프 에셋 만들기
 1. Project 창에서 원하는 폴더(예: `Assets/ScriptableObects/CommandSystem/`)를 우클릭한다.
@@ -105,16 +179,17 @@ CommandSystem 은 튜토리얼, 연출, 이벤트 시퀀스처럼 **"무엇을 �
    - 새 그래프에는 **Start** 노드(진입 노드, 초록 테두리)가 이미 있다. 아직 아무것도 잇지 않았으므로 "Start 가 연결되지 않아…" **경고** 1개가 보인다. 오류가 아니므로 저장·export 는 된다.
 
 ### 4.2 노드 놓고 잇기
-1. `Start` 의 출력 포트(Next)를 빈 곳으로 드래그해 놓는다. 노드 생성 메뉴에서 `WaitEnterScene` 을 고르면 자동으로 연결된다.
+1. 오른쪽 설정 패널 → **그래프 변수 → 변수 목록** 에서 `+` 를 눌러 변수를 추가한다. 이름은 `count`, 타입은 `Int` 로 둔다.
+2. `Start` 의 출력 포트(Next)를 빈 곳으로 드래그해 놓는다. 노드 생성 메뉴에서 `Set Variable` 을 고르면 자동으로 연결된다.
    - 캔버스 빈 곳을 우클릭 → **노드 추가** (또는 `Space`) 로 만든 뒤 포트를 드래그해 이어도 된다.
-2. 같은 방법으로 `WaitEnterScene` 뒤에 `WaitForSeconds` 를 잇는다. 오른쪽 인스펙터에서 `Second` 를 `2` 로 바꾼다.
-3. 마지막 노드의 출력은 비워 둬도 된다(연결 없는 출력 = 흐름 종료). 명시하고 싶으면 `End` 를 잇는다.
+3. 오른쪽 인스펙터에서 `Variable` 을 `count` 로 고르고 값을 `1` 로 바꾼다.
+4. 마지막 노드의 출력은 비워 둬도 된다(연결 없는 출력 = 흐름 종료). 명시하고 싶으면 `End` 를 잇는다.
 
 ### 4.3 그래프 설정
 1. 진입 노드는 기본으로 Start 다. 따로 지정할 필요가 없다.
    - 디버깅할 때 특정 노드부터 바로 실행해 보고 싶으면 그 노드를 우클릭 → **진입 노드로 지정**. 빌드 전 검사는 진입 노드가 Start 가 아니면 빌드를 막으므로 끝나면 Start 로 되돌린다. 진입 노드를 지우면 자동으로 Start 로 돌아간다.
 2. 오른쪽 설정 패널의 **식별자**는 새 그래프를 만들 때 기존 최대값 + 1 로 자동으로 들어가 있다. 게임 코드에서 쓸 번호로 바꿔도 된다(겹치면 오류).
-   - 샘플 그래프가 `90001` 을 쓰고 있어 자동 번호가 그 뒤로 붙는다. 팀에서 번호 대역을 정해 두면 좋다.
+   - 팀에서 번호 대역을 정해 두면 좋다.
 
 ### 4.4 저장과 Export
 1. 툴바 **저장** 을 누른다. "저장 시 자동 export" 가 켜져 있으면 같은 폴더에 `Tutorial_Battle01_Data.asset` 이 생긴다.
@@ -123,10 +198,10 @@ CommandSystem 은 튜토리얼, 연출, 이벤트 시퀀스처럼 **"무엇을 �
 
 ### 4.5 게임에서 실행 (프로그래머)
 ```csharp
-// 씬의 SceneInstance.PreLoad 이후라면 어디서든 호출할 수 있다.
+// CommandSystem.OnEnterScene 을 부른 뒤라면 어디서든 호출할 수 있다.
 CommandSystem.CreateNewCommandBehaviour(1001);
 ```
-자세한 호출 규칙은 12장.
+자세한 호출 규칙은 13장.
 
 > **장면 메모** — 4컷: ① 빈 캔버스에 우클릭 ② 노드 두 개를 선으로 잇기 ③ 초록 테두리(진입) + 식별자 입력 ④ 저장 → 상태 표시가 "최신" 으로 바뀌며 반짝.
 
@@ -139,7 +214,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 ┌───────────────────────────────────────────────────────────────────────────┐
 │ [저장][검증][Export][전체 보기]          디버그: …     상태: 최신 (exportVersion 3) │ ← 툴바
 ├──────────────────────────────────────────────┬────────────────────────────┤
-│                                              │ 노드 인스펙터 (#3 Wait For…) │
+│                                              │ 노드 인스펙터 (#3 Set Var…)  │
 │            캔버스 (격자, 노드, 연결선)          │ ─────────────────────────── │
 │                                              │ 그래프 설정                   │
 │                                              │  그래프 / 진행 / 시작 조건      │
@@ -155,6 +230,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
   - 전체 보기: 모든 노드가 보이게 화면을 맞춘다.
   - 상태 표시: `최신` / `export 필요 (데이터 없음)` / `export 필요 (그래프가 데이터보다 최신)` / `검증 오류 n건 — export 불가`. 빌드 검사에서 제외된 그래프면 "· 빌드 검사 제외" 가 붙는다.
 - **노드 인스펙터**: 선택한 노드의 설정. 여러 개를 고르면 "노드 n개 선택" 만 표시한다.
+  - `Description` 은 노드에 적는 메모다. 그래프에서 노드에 마우스를 올리면 보인다. 게임 데이터에는 들어가지 않는다.
 - **그래프 설정**: 식별자, 진입 노드 ID, 진행 정책, Reset Flag, 시작 조건, 그래프 변수, 자동 export, 빌드 검사 제외, 데이터 에셋(읽기 전용).
 - **검증 결과**: 오류·경고 목록. 항목을 클릭하면 그 노드로 화면이 이동한다.
 
@@ -187,14 +263,14 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 ### 5.3 노드 모양 읽기
 | 표시 | 의미 |
 |---|---|
-| 헤더 **파랑** | 명령 노드 (`WaitForSeconds`, `WaitEnterScene`, 새로 만든 명령) |
+| 헤더 **파랑** | 명령 노드 (프로젝트가 만든 명령) |
 | 헤더 **보라** | 흐름 노드 (`Start`, `Branch`, `Parallel`, `Join`, `End`) |
 | 헤더 **초록** | 데이터 노드 (`SavePoint`, `SetVariable`) |
 | 헤더 **빨강** + "Missing" | 클래스를 찾을 수 없는 노드(이름 변경·삭제). 15장 참고 |
 | 테두리 초록 | 진입 노드 |
 | 테두리 노랑 / 빨강 | 경고 / 오류가 있는 노드. 헤더 배지에 "오류 n / 경고 n" 표시, 마우스를 올리면 내용 |
 | 테두리 하늘색 | 선택됨. 선택 노드에 붙은 연결선도 굵게 강조 |
-| 테두리 연두 + "실행 중" 배지 | Play Mode 에서 흐름이 지금 이 노드에 있음(14장) |
+| 테두리 연두 + "실행 중" 배지 | Play Mode 에서 흐름이 지금 이 노드에 있음(12장) |
 
 테두리가 여러 개 해당하면 **실행 중 > 선택 > 오류 > 경고 > 진입** 순으로 보인다.
 
@@ -204,26 +280,10 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 
 ## 6. 노드 레퍼런스
 
-`CommandContextType` 의 값 순서대로 정리했다. 모든 노드에는 공통 설정 **Context Flag** 가 있다(6.9).
+CommandSystem 에 들어 있는 기본 명령 7개다. 모든 노드에는 공통 설정 **Block Back Input** 이 있다(6.8).
+시간 대기나 씬 준비 대기처럼 게임마다 다른 명령은 들어 있지 않다. 필요한 프로젝트가 만든다(14장).
 
-### 6.1 WaitEnterScene — 씬 준비 대기 (명령)
-| 항목 | 내용 |
-|---|---|
-| 출력 | 1 (Next) |
-| 설정 | 없음 |
-| 동작 | 씬의 기초 로드·생성(`SceneInstance.OnStart`)이 끝날 때까지 기다린다. 이미 끝났으면 바로 진행한다. |
-| 용도 | 로딩 중에 튜토리얼 말풍선이 갑자기 뜨는 것을 막는다. 그래프 첫 노드로 두는 것을 권장한다. |
-| 주의 | Title 씬은 현재 `OnStart` 완료 통지를 하지 않아 이 노드가 영원히 기다린다(15장). |
-
-### 6.2 WaitForSeconds — 시간 대기 (명령)
-| 항목 | 내용 |
-|---|---|
-| 출력 | 1 |
-| 설정 | `Second` (0 이상) |
-| 동작 | 지정한 시간이 지나면 진행한다. **실시간 기준**이라 게임 일시정지(GameSpeed 0) 중에도 시간이 흐른다. |
-| 주의 | 클래스 이름이 `UnityEngine.WaitForSeconds` 와 같다. 프로그래머는 유니티 쪽을 쓸 때 `UnityEngine.WaitForSeconds` 로 전체 이름을 쓴다. |
-
-### 6.3 SavePoint — 진행 저장 (데이터)
+### 6.1 SavePoint — 진행 저장 (데이터)
 | 항목 | 내용 |
 |---|---|
 | 출력 | 1 |
@@ -233,7 +293,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 | 제약 | **병렬 구간(Parallel ~ Join) 안에는 둘 수 없다**(검증 오류). |
 자세한 내용은 9장.
 
-### 6.4 SetVariable — 변수 바꾸기 (데이터)
+### 6.2 SetVariable — 변수 바꾸기 (데이터)
 | 항목 | 내용 |
 |---|---|
 | 출력 | 1 |
@@ -241,7 +301,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 | 동작 | 변수 값을 바꾸고 바로 진행한다. 값 입력칸은 고른 변수의 타입(Bool/Int/Float)에 맞는 것만 보인다. |
 | 제약 | Bool 변수에는 `Add` 를 쓸 수 없다. 빼기는 `Add` 에 음수를 넣는다. |
 
-### 6.5 Branch — 분기 (흐름)
+### 6.3 Branch — 분기 (흐름)
 | 항목 | 내용 |
 |---|---|
 | 출력 | 2 (True / False) |
@@ -249,7 +309,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 | 동작 | 흐름이 도착한 순간 조건을 **한 번** 평가해 한쪽으로만 진행한다. |
 | 제약 | 조건이 비어 있으면 검증 오류. |
 
-### 6.6 Parallel — 병렬 (흐름)
+### 6.4 Parallel — 병렬 (흐름)
 | 항목 | 내용 |
 |---|---|
 | 출력 | `Flow Count` 개 (Flow 0, Flow 1, …), 최소 2 |
@@ -258,7 +318,7 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 | 제약 | 구간 안에 SavePoint 금지. 구간 안에서 Branch 갈래를 다시 모으는 Join 을 따로 쓰면 짝이 모호해진다 → 각 갈래를 짝 Join 에 **직접** 연결한다(8.5). |
 | 팁 | Flow Count 를 줄이면 범위 밖 포트의 연결은 자동으로 정리된다(별도 Undo 단계 "끊어진 연결 정리"). |
 
-### 6.7 Join — 합류 (흐름)
+### 6.5 Join — 합류 (흐름)
 | 항목 | 내용 |
 |---|---|
 | 출력 | 1 |
@@ -268,27 +328,28 @@ CommandSystem.CreateNewCommandBehaviour(1001);
 | 짝 없는 Join | Parallel 짝이 없으면 "단순 합류" 다. Branch 의 두 갈래를 모을 때 쓴다. 이때는 **`Any` 를 쓴다**(`All` 은 한쪽만 도착해 멈출 수 있어 경고). |
 | 루프 | 발동 후 도착 수가 0 으로 초기화되므로 같은 Join 을 루프에서 다시 지나가도 된다. |
 
-### 6.8 End — 흐름 종료 (흐름)
+### 6.6 End — 흐름 종료 (흐름)
 | 항목 | 내용 |
 |---|---|
 | 출력 | 0 |
 | 동작 | 이 흐름을 끝낸다. 연결 없는 출력도 흐름 종료로 취급되므로, "여기서 끝" 을 눈에 보이게 표시하는 용도다. |
 | 그래프 완료 | 모든 흐름이 끝나면 그래프가 완료된다. |
 
-### 6.8-1 Start — 그래프 시작 (흐름)
+### 6.7 Start — 그래프 시작 (흐름)
 | 항목 | 내용 |
 |---|---|
 | 입력 / 출력 | 입력 없음 / 1 (Next) |
-| 설정 | 없음(Context Flag 도 표시하지 않는다) |
+| 설정 | 없음(Block Back Input 도 표시하지 않는다) |
 | 동작 | 진입하면 바로 출력으로 진행한다. |
 | 제약 | 그래프를 만들 때 ID 1 로 1개만 생긴다. 생성 메뉴에 없고, 삭제·복사·잘라내기·복제 대상에서 빠진다(전체 선택 후 삭제해도 남는다). |
 | 미연결 | 진입 노드가 Start 인데 출력이 비어 있으면 실행 즉시 그래프가 완료된다(경고 표시). 시작 조건이 `Once` 면 이때도 완료 기록이 남으니 주의한다. |
 
-### 6.9 공통 설정: Context Flag
-| 플래그 | 의미 |
+### 6.8 공통 설정: Block Back Input
+| 항목 | 내용 |
 |---|---|
-| `MoveNextImmediate` | 노드에 진입하자마자 다음으로 진행한다. 명령이 시작만 하고 결과를 기다리지 않게 할 때 쓴다(예: 연출 재생을 걸어 두고 바로 다음 노드로). 출력 0 번 포트로 간다. |
-| `BlockBackspace` | 이 노드가 실행되는 동안 **안드로이드 기기의 뒤로가기 버튼을 막는다**. 게임에 뒤로가기 처리가 아직 없어 **현재는 동작하지 않는다**. |
+| 의미 | 켜 두면 이 노드가 실행되는 동안 뒤로가기(안드로이드 뒤로가기 버튼, Windows·에디터의 `Esc`)로 하는 동작을 막는다. |
+| 병렬 | 동시에 실행 중인 노드 중 **하나라도** 켜져 있으면 막는다. |
+| 주의 | CommandSystem 은 막아야 하는지만 알려 준다. 게임의 뒤로가기 처리가 그 값을 확인해야 실제로 막힌다(13.4). |
 
 > **장면 메모** — 노드 도감 페이지 형식이 잘 어울린다. 노드마다 "출력 포트 수 / 하는 일 / 금지 사항" 3칸 카드.
 
@@ -316,8 +377,8 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 | `ConstantCondition` | `Value` | 항상 그 값. 임시 분기·테스트용 |
 | `VariableCondition` | `Variable`, `Compare Operator`, 값 | 변수와 상수를 비교. `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `GreaterOrEqual`. Bool 변수는 `Equal`/`NotEqual` 만 |
 
-- 게임 상태(플레이어 HP 비율, 남은 적 수, 특정 튜토리얼 완료 여부 등)를 직접 보는 조건은 아직 없다. 필요하면 프로그래머가 추가한다(13.3). 추가하면 타입 선택 목록에 자동으로 나타난다.
-- 조건은 현재 1개만 둔다. AND/OR 가 필요해지면 `AllCondition` / `AnyCondition` 을 추가하는 방향으로 확장한다(설계 문서 5.5).
+- 게임 상태(플레이어 HP 비율, 남은 적 수, 특정 튜토리얼 완료 여부 등)를 직접 보는 조건은 아직 없다. 필요하면 프로그래머가 추가한다(14.7). 추가하면 타입 선택 목록에 자동으로 나타난다.
+- 조건은 현재 1개만 둔다. AND/OR 가 필요해지면 `AllCondition` / `AnyCondition` 을 추가하는 방향으로 확장한다(`CommandGraph_Design.md` 5.5).
 
 ### 7.3 그래프 시작 조건
 설정 패널 **시작 조건 → 조건**
@@ -333,10 +394,13 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 
 ## 8. 흐름 패턴 레시피
 
+그림의 [명령 A], [시간 대기], [입력 대기] 같은 칸은 프로젝트가 만든 명령이다(14장).
+
 ### 8.1 순차 실행
 ```
-[WaitEnterScene] → [명령 A] → [명령 B] → [End]
+[Start] → [명령 A] → [명령 B] → [End]
 ```
+- 씬 준비가 끝난 뒤에 시작해야 하면 첫 노드로 씬 준비 대기 명령을 둔다(14.5).
 
 ### 8.2 조건 분기 후 다시 합치기
 ```
@@ -357,9 +421,9 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 
 ### 8.4 둘 중 먼저 끝나는 쪽으로 계속 (타임아웃 패턴)
 ```
-             ┌─Flow 0─▶ [입력 대기 명령] ─┐
+             ┌─Flow 0─▶ [입력 대기] ──────┐
 [Parallel] ──┤                            ├──▶ [Join (Any)] → [다음]
-             └─Flow 1─▶ [WaitForSeconds 10]┘
+             └─Flow 1─▶ [시간 대기 10초] ─┘
 ```
 → 입력이 오거나 10초가 지나면 진행하고, 남은 쪽은 정지된다(정지된 노드는 `OnStop` 으로 정리됨).
 - 어느 쪽이 먼저였는지 알아야 하면 각 갈래 끝에 `SetVariable` 을 두고 Join 뒤에 `Branch` 로 판정한다.
@@ -390,7 +454,7 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 
 ### 8.8 튜토리얼 체크포인트
 ```
-[WaitEnterScene] → [1단계 안내…] → [SavePoint] → [2단계 안내…] → [SavePoint] → [3단계…] → [End]
+[Start] → [1단계 안내…] → [SavePoint] → [2단계 안내…] → [SavePoint] → [3단계…] → [End]
 ```
 - 진행 정책을 `ResumeFromSavePoint` 로 둔다. 중간에 게임을 껐다 켜도 마지막 SavePoint 부터 다시 시작한다.
 
@@ -406,13 +470,13 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 | `AlwaysFromStart` | 저장하지 않는다 | 항상 진입 노드 |
 | `ResumeFromSavePoint` | SavePoint 를 지날 때 위치 + 변수 값 저장 | 마지막 SavePoint. 저장이 없으면 진입 노드 |
 
-`Reset Flag` 는 현재 `None` 만 있다(나중에 씬 종료 시 처리 방식을 넣기 위한 확장 지점).
+`Reset Flag` 는 실행 도중 씬을 나갈 때 저장된 진행을 어떻게 할지 정한다. 기본값은 `None`(그대로 둠) 하나이고, 프로젝트가 값을 추가해 처리할 수 있다(13.5).
 
 ### 9.2 상황별 동작
 | 상황 | 결과 |
 |---|---|
 | SavePoint 를 지남 (`ResumeFromSavePoint`) | `{identifier}.json` 에 위치·변수 저장 |
-| 씬이 바뀜 (실행 도중) | 실행 중인 그래프는 정지만 한다. 저장된 진행은 그대로 남는다 |
+| 씬이 바뀜 (실행 도중) | 실행 중인 그래프는 정지만 한다. 저장된 진행은 그대로 남는다(프로젝트가 `Reset Flag` 처리를 넣으면 달라질 수 있다) |
 | 그래프를 끝까지 완료 (`ResumeFromSavePoint`) | 저장을 지운다 → 다음은 처음부터 |
 | 그래프를 끝까지 완료 (시작 조건 `Once`) | 완료 기록만 남긴다 → 다시 시작 요청해도 시작하지 않음 |
 | 게임 코드가 `ResetProgress(identifier)` 호출 | 저장·완료 기록을 지운다 → 다음은 처음부터 (예: 전투 튜토리얼 패배 후 처음부터) |
@@ -423,7 +487,7 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 ### 9.3 알아 둘 점
 - **그래프를 수정해 export 하면 기존 저장은 무효가 된다.** 출시 후 튜토리얼 그래프를 고칠 때는 이 점을 감안한다. 노드 위치만 옮긴 경우는 데이터가 바뀌지 않아 버전도 그대로다.
 - 저장 파일 위치: `Application.persistentDataPath/CommandProgress/{identifier}.json`. 에디터에서 테스트를 초기화하려면 이 파일을 지우거나 `ResetProgress` 를 부른다.
-- 진행 저장소는 인터페이스(`ICommandProgressStore`)로 분리되어 있어, 나중에 정식 세이브 시스템이 생기면 구현체만 교체한다.
+- 기본은 JSON 파일이고, 프로젝트의 세이브 시스템에 저장하도록 바꿀 수 있다(13.6).
 
 > **장면 메모** — SavePoint 는 등산로의 깃발. 다음 날 다시 오면 마지막 깃발에서 출발. 그런데 등산로 지도가 바뀌면(재 export) 관리인이 "지도가 바뀌어서 처음부터 가세요" 라고 안내.
 
@@ -443,6 +507,8 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 - Addressables 그룹 `CommandData`(없으면 자동 생성)에 등록되고 라벨 `CommandData` 가 붙는다. 런타임은 이 라벨로 데이터를 모두 로드한다.
 - 내용이 바뀌었을 때만 `exportVersion` 이 1 오른다. 노드 위치만 옮기는 등 실행에 영향 없는 변경은 "UpToDate" 로 처리된다.
 - 데이터 에셋은 직접 고치지 않는다. 고치려면 그래프를 고치고 다시 export 한다.
+- 그래프를 복제(`Ctrl+D`)하면 복제본은 **자기 데이터를 새로 만든다.** 원본의 데이터는 덮어쓰지 않는다. 식별자는 원본과 같으므로 바꿔야 한다(중복 오류).
+- 같은 이름의 데이터가 이미 있고 다른 그래프의 것이면 export 를 중단하고 에러를 남긴다. 데이터나 그래프의 이름을 바꾼다.
 
 ### 10.3 빌드 전 검사
 빌드를 시작하면 모든 그래프를 검사하고, 문제가 있으면 **빌드를 중단**한다.
@@ -459,7 +525,7 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 
 - 대처: `Utilities/Command Graph/Export All` 을 실행하거나 오류를 고친다.
 - 빌드 없이 미리 확인: `Utilities/Command Graph/Check Export State`.
-- 샘플·작업 중 그래프는 설정 패널 **빌드 검사 제외** 를 켜 둔다. 빌드 검사와 Export All 에서 빠진다(개별 Export 는 가능). 커밋된 샘플 `Samples/SampleCommandGraph.asset`(identifier 90001)이 이 설정을 쓴다.
+- 샘플·작업 중 그래프는 설정 패널 **빌드 검사 제외** 를 켜 둔다. 빌드 검사와 Export All 에서 빠진다(개별 Export 는 가능).
 
 > **장면 메모** — 빌드 전 검사는 공항 보안 검색대. "이 대본은 최신판이 아닙니다" 하고 짐(빌드)을 멈춰 세운다.
 
@@ -509,70 +575,182 @@ Branch 의 `Condition` 칸에서 타입 버튼을 눌러 고른다.
 
 ---
 
-## 12. 게임 코드에서 사용하기 (프로그래머)
+## 12. Play Mode 디버그
 
-### 12.1 씬 연결 (이미 되어 있음)
-`SceneInstance` 가 CommandSystem 에 씬 수명을 알려 준다. 새 씬을 만들 때 `SceneInstance` 를 상속하면 자동으로 연결된다.
+- Play Mode 에서 그래프 창을 열어 두면 **지금 흐름이 있는 노드**가 연두 테두리와 "실행 중" 배지로 표시된다(100ms 마다 갱신). 한 노드에 흐름이 여러 개면 "실행 중 ×n" 으로 표시된다.
+- 툴바에 `디버그: 실행 중 n개 · 흐름 m개` 가 보인다.
+- `디버그: … 데이터가 그래프와 달라 위치 표시 불가(export 필요)` 가 보이면 실행 중인 데이터가 지금 그래프와 다르다는 뜻이다. export 후 다시 실행한다.
+- 진행 저장을 초기화해서 처음부터 보고 싶으면 `persistentDataPath/CommandProgress/{identifier}.json` 을 지운다.
 
-| 시점 | 호출 | 하는 일 |
-|---|---|---|
-| `SceneInstance.PreLoad` | `CommandSystem.OnEnterScene(this)` | 코루틴 호스트 지정. 첫 호출 때 `CommandData` 라벨 데이터 로드 시작 |
-| `SetPreLoadState` 에서 `OnStart()` 끝난 뒤 | `CommandSystem.NotifySceneStarted()` | 기다리던 `WaitEnterScene` / 재개 SavePoint 진행 |
-| `SceneInstance.Release` | `CommandSystem.OnExitScene()` | 실행 중인 그래프 전부 정지·정리 |
+> **장면 메모** — 노선도 위에서 기차 아이콘이 실시간으로 움직이는 관제실 화면.
 
-- **씬 전환은 반드시 `GameManager.LoadScene(sceneName)` 을 쓴다.** 그래야 이전 씬의 `Release` 가 불린다. 다른 경로로 전환하면 Assert 로 검출된다.
+---
 
-### 12.2 주요 API
+## 13. 게임 코드에서 사용하기 (프로그래머)
+
+### 13.1 먼저 할 일
+2.3 의 연결이 되어 있어야 한다. 특히 두 가지를 지킨다.
+- `OnEnterScene` 을 부르기 전에는 그래프를 시작할 수 없다(에러 로그 후 `false`).
+- 씬을 나갈 때는 이전 씬이 파괴되기 **전에** `OnExitScene` 을 부른다. 부르지 않으면 이전 씬의 그래프가 남는다.
+
+### 13.2 주요 API
 | API | 설명 |
 |---|---|
 | `bool CreateNewCommandBehaviour(int identifier)` | 그래프를 시작한다. 시작 위치는 진행 정책과 저장 기록으로 정해진다. 데이터 로드 중이면 대기열에 넣고 `true`. 데이터가 없거나(에러 로그) 시작 조건을 만족하지 않으면 `false`. `OnEnterScene` 전이면 에러 로그 후 `false`. |
 | `void ResetProgress(int identifier)` | 저장 위치·완료 기록을 지운다. |
 | `bool IsCompleted(int identifier)` | 완료 기록이 있는지(`Once` 그래프용). |
-| `bool IsSceneStarted` | 현재 씬의 `OnStart` 가 끝났는지. |
+| `bool IsBackInputBlocked` | 지금 뒤로가기를 막아야 하는지(13.4). |
+| `void SetHost(ICommandSystemHost host)` | 일시정지 등 게임마다 다른 처리를 등록한다(13.5). |
+| `void SetProgressStore(ICommandProgressStore store)` | 진행을 저장할 곳을 바꾼다(13.6). |
+| `bool IsSceneStarted` | 현재 씬의 준비가 끝났는지. |
 | `bool IsDataLoaded` | 데이터 로드가 끝났는지. |
 | `int ActiveRunnerCount` / `IReadOnlyList<CommandGraphRunner> ActiveRunners` | 실행 중인 그래프(읽기 전용). |
-| `ICommandProgressStore ProgressStore` | 진행 저장소. |
-| `RegisterDelayedPause(int identifier, float delay)` / `ReleasePause(int identifier)` | delay(실시간) 뒤 게임 일시정지 / 해제. 중복 일시정지는 횟수로 관리하고 마지막 해제 때 이전 속도로 복원한다. |
+| `ICommandProgressStore ProgressStore` | 지금 쓰는 진행 저장소. |
+| `DelayedPauseHandle RegisterDelayedPause(int identifier, float delay)` | delay(실시간) 뒤 게임을 일시정지한다. 반환된 핸들의 `StopOperation()` 으로 푼다(13.5). |
 
-### 12.3 예시
+명령을 만들 때 쓰는 API 는 14.5 에 있다.
+
+### 13.3 예시
 ```csharp
-// Battle.cs 에 추가하는 예시(발췌)
-public class Battle : SceneInstance
+using UnityEngine;
+
+public sealed class BattleTutorial : MonoBehaviour
 {
     private const int TUTORIAL_BATTLE_01 = 1001;
 
-    protected override void OnStart()
+    public void Begin()
     {
-        // ...기존 준비 코드...
-
-        // 그래프 첫 노드를 WaitEnterScene 으로 두면, 여기서 바로 시작해도 씬 준비 후에 진행된다.
+        // 씬 준비가 끝난 뒤 진행해야 하면 그래프 첫 노드로 씬 준비 대기 명령을 둔다(14.5).
         CommandSystem.CreateNewCommandBehaviour(TUTORIAL_BATTLE_01);
     }
 
-    private void OnTutorialBattleLost()
+    public void OnLost()
     {
         // 패배하면 다음 도전은 처음부터.
         CommandSystem.ResetProgress(TUTORIAL_BATTLE_01);
     }
 }
 ```
-- 위 코드는 사용 예시다. 현재 프로젝트에는 `CreateNewCommandBehaviour` 를 부르는 곳이 아직 없다.
 - identifier 는 상수로 모아 두고, 그래프 설정 패널의 값과 맞춘다.
+
+### 13.4 뒤로가기 막기
+노드의 **Block Back Input**(6.8)이 켜져 있으면 `IsBackInputBlocked` 가 `true` 다. CommandSystem 은 입력을 읽지 않으므로, 뒤로가기를 처리하는 쪽이 처리하기 전에 확인한다.
+```csharp
+private void OnBackPressed()
+{
+    if (CommandSystem.IsBackInputBlocked)
+    {
+        return; // 현재 노드가 막고 있다.
+    }
+
+    // 창 닫기 등
+}
+```
+- 부를 때마다 실행 중인 노드를 훑는다. 매 프레임이 아니라 뒤로가기를 눌렀을 때 확인한다.
+
+### 13.5 일시정지와 씬 종료 처리 등록
+게임을 멈추는 방법은 게임마다 다르므로 프로젝트가 `ICommandSystemHost` 를 구현해 등록한다. **등록하지 않아도 그래프는 실행된다.** 일시정지를 쓸 때와 `Reset Flag` 를 처리할 때만 필요하다.
+```csharp
+using UnityEngine;
+
+public sealed class GameCommandSystemHost : ICommandSystemHost
+{
+    private float speedBeforePause;
+
+    public void Pause()
+    {
+        // 게임이 쓰는 방법으로 멈춘다. 여기서는 Time.timeScale 을 예로 들었다.
+        speedBeforePause = Time.timeScale;
+        Time.timeScale = 0.0f;
+    }
+
+    public void Resume()
+    {
+        Time.timeScale = speedBeforePause;
+    }
+
+    public void OnGraphInterrupted(CommandGraphData data)
+    {
+        // CommandResetFlag 에 값을 추가했다면 여기서 data.ResetFlag 에 따라 처리한다.
+        // 예: 처음부터 다시 하게 하려면 CommandSystem.ResetProgress(data.Identifier);
+    }
+}
+```
+```csharp
+// 첫 씬에 들어가기 전에 한 번
+CommandSystem.SetHost(new GameCommandSystemHost());
+```
+
+| 메서드 | 불리는 때 |
+|---|---|
+| `Pause` / `Resume` | 첫 일시정지 / 마지막 해제 때 한 번씩. 겹친 일시정지는 CommandSystem 이 센다 |
+| `OnGraphInterrupted` | 씬을 나가며 실행 중이던 그래프가 정지된 뒤, 그래프마다 한 번. 이 안에서 그래프를 시작하면 안 된다 |
+
+일시정지를 걸고 푸는 법
+```csharp
+DelayedPauseHandle handle = CommandSystem.RegisterDelayedPause(1, 0.5f); // 0.5초(실시간) 뒤 일시정지
+// ...
+handle.StopOperation(); // 해제. 아직 발동하지 않았으면 예약을 취소한다. 한 번만 부른다.
+```
+- **씬을 나가기 전에 반드시 푼다.** 풀지 않고 씬을 옮기면 문제가 생긴다(15장).
+
+### 13.6 진행 저장소 바꾸기
+진행(SavePoint 위치, 변수 값, 완료 기록)은 기본으로 JSON 파일에 저장된다. 프로젝트의 세이브 시스템에 저장하려면 `ICommandProgressStore` 를 구현해 등록한다. **등록하지 않으면 JSON 파일을 그대로 쓴다.**
+
+아래는 `PlayerPrefs` 에 저장하는 예시다.
+```csharp
+using UnityEngine;
+
+public sealed class PlayerPrefsProgressStore : ICommandProgressStore
+{
+    private const string KEY_PREFIX = "CommandProgress_";
+
+    public bool TryLoad(int identifier, out CommandProgressRecord record)
+    {
+        string json = PlayerPrefs.GetString(KEY_PREFIX + identifier, string.Empty);
+        record = json.Length > 0 ? JsonUtility.FromJson<CommandProgressRecord>(json) : null;
+        return record != null;
+    }
+
+    public void Save(CommandProgressRecord record)
+    {
+        PlayerPrefs.SetString(KEY_PREFIX + record.identifier, JsonUtility.ToJson(record));
+        PlayerPrefs.Save();
+    }
+
+    public void Delete(int identifier)
+    {
+        PlayerPrefs.DeleteKey(KEY_PREFIX + identifier);
+    }
+}
+```
+```csharp
+// 첫 씬에 들어가기 전에 한 번
+CommandSystem.SetProgressStore(new PlayerPrefsProgressStore());
+```
+- `CommandProgressRecord` 의 필드를 **모두** 저장하고 그대로 돌려준다. 빠뜨리면 처음부터 시작하거나, 완료한 `Once` 그래프가 다시 시작된다.
+- `TryLoad` 는 결과를 바로 돌려줘야 한다. 서버에 저장하는 게임은 기록을 미리 받아 두고 거기서 읽는다.
+- 기록이 없거나 읽지 못하면 `false` 를 돌려준다. 그러면 처음부터 시작한다.
 
 > **장면 메모** — 게임 코드가 무대 감독에게 번호표(identifier)를 건네면, 감독이 서고에서 대본(데이터)을 찾아 공연을 시작한다. 서고 정리 중(로딩 중)이면 번호표를 받아 두었다가 정리가 끝나면 시작.
 
 ---
 
-## 13. 새 명령·조건 만들기 (프로그래머)
+## 14. 새 명령·조건 만들기 (프로그래머)
 
-### 13.1 순서
-1. `RequireImplement/CommandContextType.cs` 의 enum 끝에 값을 추가한다.
-2. `CommandContext` 를 상속한 `[Serializable]` 클래스를 만든다(전역 네임스페이스, `Assets/Script/CommandSystem/Command/` 권장).
-3. 컴파일하면 그래프 창 노드 추가 메뉴에 **자동으로** 나타난다(`TypeCache` 수집). 별도 switch 등록은 필요 없다.
-   - 메뉴 분류와 헤더 색은 `CommandNodeView.GetCategory` 가 정한다. 새 값은 기본 "명령(파랑)" 이다.
-4. unity-pipeline 으로 컴파일하고 콘솔 에러 0 을 확인한다.
+CommandSystem 에는 어느 게임에나 필요한 기본 명령 7개만 있다. 시간 대기, 말풍선, 적 소환처럼 게임마다 다른 명령은 프로젝트가 만든다. **CommandSystem 폴더의 코드는 고치지 않는다.**
 
-### 13.2 반드시 지킬 규칙
+### 14.1 순서
+1. `Assets/Script/CommandSystemProject/CommandContextType.cs` 의 "프로젝트 값" 자리에 값을 추가한다.
+2. `CommandContext` 를 상속한 `[Serializable]` 클래스를 만든다(전역 네임스페이스).
+   - 위치는 **게임 코드 폴더**를 권장한다. 게임의 다른 코드를 자유롭게 쓸 수 있다.
+   - `CommandSystemProject/` 에 두어도 되지만, 이 폴더는 CommandSystem 어셈블리에 포함되어 게임 코드를 참조할 수 없다.
+3. 컴파일하면 그래프 창 노드 추가 메뉴에 **자동으로** 나타난다. 따로 등록할 곳은 없다. 메뉴 분류와 헤더 색은 "명령(파랑)" 이다.
+4. 콘솔 에러가 0 인지 확인한다.
+
+만든 명령을 지울 때는 그 명령을 쓰는 그래프에서 노드를 먼저 뺀다. 남아 있으면 Missing 노드가 된다.
+
+### 14.2 반드시 지킬 규칙
 | 규칙 | 이유 |
 |---|---|
 | **필드에 실행 중 값을 쓰지 않는다.** 직렬화 필드는 설정값만. | 같은 명령 인스턴스를 여러 흐름·여러 runner 가 동시에 공유한다. |
@@ -580,12 +758,11 @@ public class Battle : SceneInstance
 | 끝나면 `execution.Complete(port)` 를 **한 번** 호출한다. | 같은 노드에서 중복 호출은 무시된다. |
 | 비동기 콜백에서는 진입 때의 `execution.Generation` 을 보관했다가 `execution.IsValid(generation)` 일 때만 `Complete` 한다. | 그 사이 노드를 떠났거나 정지·재사용된 흐름에 잘못 통지하지 않기 위해. |
 | `OnStop` 에서 시작한 작업(코루틴, 구독 등)을 정리한다. | runner 정지, Join Any 로 중단될 때 불린다. |
-| 콜백은 정적 캐시 델리게이트로 둔다(`static readonly Action<CommandExecution>`). | 클로저 할당 방지(프로젝트 컨벤션). |
-| 전제 조건은 `Debug.Assert`, try/catch 는 쓰지 않는다. | CLAUDE.md 규칙. |
+| 콜백은 정적 캐시 델리게이트로 둔다(`static readonly Action<CommandExecution>`). | 부를 때마다 메모리를 할당하지 않기 위해. |
 | 출력 포트가 여러 개면 `OutputPortCount` 와 `GetOutputPortName` 을 오버라이드한다. | 에디터 포트 생성·export 에 쓰인다. |
 | `[SerializeReference]` 필드를 두면 `[ManagedReferenceType]` 을 붙인다. | 에디터에 타입 선택 버튼이 생긴다. |
 | 그래프 변수를 쓰면 `CommandVariableReference` 필드를 두고, 타입별 값 필드에는 `[VariableTypeField(nameof(필드), 타입)]` 을 붙인다. | 변수 드롭다운과 타입별 값칸 표시. export 가 인덱스를 채운다. |
-| 클래스 이름을 바꿀 때는 `[MovedFrom]` 을 붙인다. | `SerializeReference` 데이터는 타입 이름으로 저장되어, 그냥 바꾸면 Missing 노드가 된다. |
+| 클래스 이름을 바꾸거나 다른 어셈블리로 옮길 때는 `[MovedFrom]` 을 붙인다. | `SerializeReference` 데이터는 타입 이름과 어셈블리 이름으로 저장되어, 그냥 바꾸면 Missing 노드가 된다. |
 
 생명주기
 ```
@@ -595,7 +772,7 @@ public class Battle : SceneInstance
 상태 객체는 OnExit / OnStop 이 끝난 뒤 풀로 돌아간다(두 메서드 안에서는 GetState 사용 가능).
 ```
 
-### 13.3 예시 ① 즉시 끝나는 명령
+### 14.3 예시 ① 즉시 끝나는 명령
 ```csharp
 using System;
 using UnityEngine;
@@ -617,7 +794,7 @@ public sealed class LogMessage : CommandContext
 }
 ```
 
-### 13.4 예시 ② 외부 통지를 기다리는 명령
+### 14.4 예시 ② 외부 통지를 기다리는 명령
 `SignalHub` 은 설명을 위한 **가상의** 게임 쪽 통지 지점이다. 실제로는 UI 버튼, 전투 이벤트 등 프로젝트 쪽 구현에 맞춘다.
 ```csharp
 using System;
@@ -677,14 +854,94 @@ public sealed class WaitSignal : CommandContext
     }
 }
 ```
-- 시간 대기가 필요하면 직접 코루틴을 만들지 말고 `CommandSystem.WaitForSeconds(seconds, callback, execution)` / `StopWaitForSeconds` 를 쓴다(`Command/WaitForSeconds.cs` 참고). 씬의 코루틴 호스트와 `WaitForSecondsRealtime` 풀을 쓴다.
 
-### 13.5 되돌리기(Undo)
+### 14.5 예시 ③ 기다리는 명령
+씬 준비 대기와 시간 대기는 대부분의 게임에 필요하다. 아래 코드를 그대로 쓰고 enum 에 `WaitEnterScene`, `WaitSeconds` 를 추가하면 된다.
+
+| 기다리는 것 | 쓰는 API |
+|---|---|
+| 씬 준비 | `CommandSystem.IsSceneStarted`, `CommandSystem.RegisterSceneStartWaiter(execution)` |
+| 시간(실시간) | `CommandSystem.WaitForSeconds(seconds, callback, execution)` → 핸들의 `StopOperation()` 으로 취소 |
+
+```csharp
+using System;
+
+/// <summary>씬 준비가 끝날 때까지 기다린다. 이미 끝났으면 바로 진행한다.</summary>
+[Serializable]
+public sealed class WaitEnterScene : CommandContext
+{
+    public override CommandContextType CommandContextType => CommandContextType.WaitEnterScene;
+    public override int OutputPortCount => 1;
+
+    public override void OnEnter(CommandExecution execution)
+    {
+        if (CommandSystem.IsSceneStarted)
+        {
+            execution.Complete(0);
+        }
+        else
+        {
+            // 흐름이 정지되면 자동으로 무효가 되므로 OnStop 에서 뺄 필요가 없다.
+            CommandSystem.RegisterSceneStartWaiter(execution);
+        }
+    }
+}
+```
+```csharp
+using System;
+using UnityEngine;
+
+/// <summary>지정한 시간(실시간)이 지나면 진행한다.</summary>
+[Serializable]
+public sealed class WaitSeconds : CommandContext
+{
+    private sealed class State : CommandContextState
+    {
+        public WaitForSecondsHandle handle;
+
+        public override void Reset()
+        {
+            handle = null;
+        }
+    }
+
+    private static readonly Action<CommandExecution> ON_WAIT_END = OnWaitEnd;
+
+    [SerializeField, Min(0.0f)] private float second;
+
+    public override CommandContextType CommandContextType => CommandContextType.WaitSeconds;
+    public override int OutputPortCount => 1;
+
+    public override CommandContextState CreateState()
+    {
+        return new State();
+    }
+
+    public override void OnEnter(CommandExecution execution)
+    {
+        execution.GetState<State>().handle = CommandSystem.WaitForSeconds(second, ON_WAIT_END, execution);
+    }
+
+    public override void OnStop(CommandExecution execution)
+    {
+        execution.GetState<State>().handle.StopOperation();
+    }
+
+    private static void OnWaitEnd(CommandExecution execution)
+    {
+        execution.Complete(0);
+    }
+}
+```
+- 시간 대기에 직접 코루틴을 만들지 않는다. `CommandSystem.WaitForSeconds` 가 씬의 코루틴과 대기 객체 풀을 쓴다.
+- 클래스 이름을 `WaitForSeconds` 로 하면 `UnityEngine.WaitForSeconds` 를 가린다. 예시처럼 다른 이름을 권장한다.
+
+### 14.6 되돌리기(Undo)
 - 런타임 되돌리기 기능은 **없다**(2026-12-07 제거). 실행 결과를 되돌리지 못하고 위치만 옮기는 구조였기 때문이다.
 - 이전 단계로 다시 가야 하는 진행(예: 잘못 고른 선택지 뒤 분기점으로 복귀)은 그래프에 되돌아가는 연결을 그려 만든다(루프 참고).
 
-### 13.6 새 조건 만들기 (게임 상태 조회형)
-1. `RequireImplement/Conditions/` 폴더에 `CommandCondition` 을 상속한 `[Serializable]` 클래스를 만든다.
+### 14.7 새 조건 만들기 (게임 상태 조회형)
+1. 게임 코드 폴더에 `CommandCondition` 을 상속한 `[Serializable]` 클래스를 만든다. enum 에 추가할 것은 없다.
 2. `Evaluate(CommandConditionContext context)` 에서 게임 상태를 읽어 bool 을 반환한다. 그래프 변수는 `context.GetBool/GetInt/GetFloat(index)` 로 읽는다.
 3. 컴파일하면 Branch 의 조건 타입 목록에 자동으로 나타난다.
 ```csharp
@@ -720,39 +977,25 @@ public sealed class EnemyCountCondition : CommandCondition
 
 > **장면 메모** — 새 명령 만들기는 "새 직원 채용" 에피소드. 규칙 1번(필드에 실행 값 쓰지 않기)은 "공용 책상에 개인 물건 두지 말기, 개인 사물함(State)을 쓰기" 로 비유하면 전달이 쉽다.
 
----
-
-## 14. Play Mode 디버그
-
-- Play Mode 에서 그래프 창을 열어 두면 **지금 흐름이 있는 노드**가 연두 테두리와 "실행 중" 배지로 표시된다(100ms 마다 갱신). 한 노드에 흐름이 여러 개면 "실행 중 ×n" 으로 표시된다.
-- 툴바에 `디버그: 실행 중 n개 · 흐름 m개` 가 보인다.
-- `디버그: … 데이터가 그래프와 달라 위치 표시 불가(export 필요)` 가 보이면 실행 중인 데이터가 지금 그래프와 다르다는 뜻이다. export 후 다시 실행한다.
-- 진행 저장을 초기화해서 처음부터 보고 싶으면 `persistentDataPath/CommandProgress/{identifier}.json` 을 지운다.
-
-> **장면 메모** — 노선도 위에서 기차 아이콘이 실시간으로 움직이는 관제실 화면.
 
 ---
 
 ## 15. 주의 사항과 알려진 제약
 
-설계 문서 11장에 기록된 사항 중 사용자에게 영향이 있는 것들이다. 대부분 CommandSystem 범위 밖이라 보고만 되어 있고 고치지 않았다.
-
-| 항목 | 영향 | 우회 |
+| 항목 | 영향 | 대처 |
 |---|---|---|
-| `WaitForSeconds` 는 실시간 기준 | 일시정지 중에도 시간이 흐른다 | 게임 시간 기준이 필요하면 별도 명령을 만든다(결정 필요) |
-| Title 씬은 `SetPreLoadState` 를 거치지 않음 | Title 에서 `WaitEnterScene` / 재개 대기가 영원히 기다린다 | Title 에서 쓰는 그래프는 `WaitEnterScene` 을 쓰지 않거나, `SavePoint.Wait Scene On Resume` 을 끈다 |
-| 커맨드 일시정지 중 다른 코드가 `SetGameSpeed` 호출 | 일시정지가 풀리거나 복원 속도가 틀어진다 | `TimeManager` 일시정지 스택은 별도 작업 |
-| `RegisterDelayedPause` 를 같은 identifier 로 두 번 호출 | `ArgumentException` | 먼저 `ReleasePause` |
-| 일시정지 중 씬 전환 | 일시정지 카운트가 남을 수 있다 | 씬 전환 전에 `ReleasePause` |
-| Addressables 위치 조회 자체 실패 | 예외가 나고 로드 상태가 Loading 에 머문다(시작 요청이 대기열에 쌓임) | 개별 에셋 null 결과는 에러 로그로 처리됨 |
-| `BlockBackspace` 플래그(안드로이드 뒤로가기 차단) | 뒤로가기 처리가 없어 현재 동작하지 않는다 | 뒤로가기 처리를 만들 때 활성 노드의 이 플래그를 확인하도록 연결 |
-| 클래스 이름 변경 | Missing 노드가 된다 | `[MovedFrom]` |
-| `WaitForSeconds` 클래스명 | `UnityEngine.WaitForSeconds` 를 가린다 | 유니티 쪽은 전체 이름 사용 |
-| 에디터 코드의 `EditorUtility` | 프로젝트 전역 `EditorUtility` 가 `UnityEditor.EditorUtility` 를 가린다 | `UnityEditor.EditorUtility.SetDirty` 처럼 전체 이름 |
-| 에디터 코드의 `EventType` | 프로젝트 전역 `EventType` 이 있다 | `UnityEngine.EventType` 전체 이름 |
+| `CommandSystem.WaitForSeconds` 는 실시간 기준 | 일시정지 중에도 시간이 흐른다 | 게임 시간 기준이 필요하면 별도 명령을 만든다 |
+| `NotifySceneStarted` 를 부르지 않는 씬 | 씬 준비를 기다리는 명령과 SavePoint 재개가 영원히 기다린다 | 부르거나, 그 씬의 그래프에서 씬 준비 대기 명령을 빼고 `SavePoint` 의 `Wait Scene On Resume` 을 끈다 |
+| host 를 등록하지 않고 일시정지 사용 | Assert 후 예외 | 먼저 `SetHost` 를 부른다(13.5) |
+| 일시정지를 풀지 않고 씬 전환 | 새 씬에서 건 일시정지가 동작하지 않고, 이전 핸들을 풀면 예외가 난다 | 씬을 나가기 전에 `StopOperation()` 을 부른다 |
+| 일시정지 중 다른 코드가 게임 속도를 바꿈 | 일시정지가 풀리거나, 해제할 때 옛 속도로 돌아간다 | 게임 속도를 바꾸는 코드와 host 가 겹치지 않게 한다 |
+| `RegisterDelayedPause` 를 같은 identifier 로 두 번 호출 | Assert | 먼저 앞의 핸들을 푼다 |
+| 데이터 로드 실패 | 원인은 Addressables 가 콘솔에 오류로 남긴다. `IsDataLoaded` 가 계속 `false` 이고, 시작 요청은 `true` 를 반환하지만 실행되지 않는다 | CommandSystem 은 다시 시도하지 않는다. 콘솔 오류의 원인을 고친다 |
+| 명령 클래스 이름 변경·삭제 | Missing 노드가 된다 | `[MovedFrom]` 을 붙이거나 노드를 먼저 뺀다 |
+| `Utilites` 의 `EditorUtility` | 이 클래스를 참조하는 에디터 코드에서 `UnityEditor.EditorUtility` 를 가린다 | `UnityEditor.EditorUtility.SetDirty` 처럼 전체 이름을 쓴다 |
 | 코드로 그래프 에셋을 고침 | 창이 변경을 감지하지 못한다 | `UnityEditor.EditorUtility.SetDirty(graph)` 호출 |
-| Enter Play Mode Options | 현재 꺼져 있어 문제 없음. 켜면 정적 상태가 초기화되지 않는다 | 켤 때 `[RuntimeInitializeOnLoadMethod]` 초기화 추가 필요 |
-| Battle 재로드 | `IngameSprite` 미해제로 Assert 50건(현재 게임 흐름에는 재로드 없음) | 범위 밖 버그 |
+| Enter Play Mode 에서 Domain Reload 를 끔 | 이전 실행의 상태(실행 중인 그래프, 로드 여부)가 다음 Play 에 남는다 | Domain Reload 를 켜 둔다. 꺼야 하면 모듈에 정적 상태 초기화가 필요하다 |
+| 진행 저장소를 바꿈 | 이전 저장소의 기록은 옮겨지지 않는다. 그래프 실행 중에 바꾸면 Assert | 첫 씬에 들어가기 전에 바꾼다(13.6) |
 
 ---
 
@@ -762,7 +1005,7 @@ public sealed class EnemyCountCondition : CommandCondition
 툴바 상태가 "최신" 인지 확인한다. "export 필요" 면 저장하거나 Export 를 누른다. 자동 export 를 꺼 두었는지도 확인한다. "검증 오류" 면 오류를 먼저 고친다.
 
 **Q. `CreateNewCommandBehaviour` 가 false 를 반환한다.**
-콘솔을 본다. ① "등록된 데이터가 없습니다" → identifier 오타, export 누락, Addressables 라벨 누락. ② 로그 없이 false → 시작 조건(`Once`)으로 이미 완료된 그래프. ③ "OnEnterScene 호출 전" → 씬 `PreLoad` 이전에 호출함.
+콘솔을 본다. ① "등록된 데이터가 없습니다" → identifier 오타, export 누락, Addressables 라벨 누락. ② 로그 없이 false → 시작 조건(`Once`)으로 이미 완료된 그래프. ③ "OnEnterScene 호출 전" → `OnEnterScene` 보다 먼저 호출함(2.3).
 
 **Q. 튜토리얼이 처음부터 다시 시작된다.**
 진행 정책이 `ResumeFromSavePoint` 인지, 지나간 SavePoint 가 있는지, 그래프를 다시 export 해서 버전이 바뀌지 않았는지(콘솔 경고) 확인한다.
@@ -787,36 +1030,71 @@ public sealed class EnemyCountCondition : CommandCondition
 ## 부록 A. 파일 구조
 
 ```
-Assets/Script/CommandSystem/
+Assets/Script/CommandSystem/          모듈 (프로젝트에서 고치지 않는다)
 ├─ CommandSystem.cs              진입점: 씬 연결, 데이터 로드, runner 관리, 진행 저장, 대기/일시정지
+├─ ICommandSystemHost.cs         프로젝트가 구현하는 인터페이스(일시정지, 씬 종료 처리)
+├─ CommandFunctionHandles.cs     시간 대기·지연 일시정지 핸들
 ├─ CommandContext.cs             명령 기반 클래스
 ├─ BeginCommandCondition.cs      시작 조건 (+ OnceBeginCondition)
 ├─ ManagedReferenceTypeAttribute.cs / VariableTypeFieldAttribute.cs   에디터 표시용 표식
-├─ Command/                      명령: WaitForSeconds, WaitEnterScene, SavePoint, SetVariable
-│  └─ Flow/                      흐름: Branch, Parallel, Join, End
+├─ Command/                      데이터: SavePoint, SetVariable
+│  └─ Flow/                      흐름: Start, Branch, Parallel, Join, End
 ├─ Condition/                    CommandCondition, ConstantCondition, VariableCondition
 ├─ Graph/CommandGraphData.cs     런타임 데이터 (+ CommandProgressPolicy)
 ├─ Runtime/                      CommandGraphRunner, CommandExecution, CommandContextState, CommandGraphVariables
 ├─ Progress/                     ICommandProgressStore, CommandProgressRecord, JsonFileCommandProgressStore
-├─ RequireImplement/             프로젝트별 구현: CommandContextType, CommandContextFlag, CommandResetFlag,
-│                                CommandSystem.Impl(일시정지), Conditions/(게임 조건 추가 위치)
 └─ Editor/Graph/                 (에디터 전용)
    ├─ Data/                      CommandGraph, CommandGraphNode, CommandGraphEdge, CommandGraphVariable
    ├─ CommandGraphAnalysis / Validator / Exporter / SaveHook / BuildCheck / CommandGraphEditor(인스펙터)
    └─ View/                      그래프 창, 캔버스, 노드·포트·연결선, 조작기, 인스펙터·드로어, 클립보드, 디버그, USS
 
-관련 범위 밖 파일: Assets/Script/Scene/SceneInstance.cs (씬 연결), Assets/Script/Manager/GameManager.cs (LoadScene)
-샘플: Assets/ScriptableObects/CommandSystem/Samples/SampleCommandGraph.asset (identifier 90001, 빌드 검사 제외)
-설계: CommandGraph_Design.md / 작업 기록: Claude_Log/2026-11-29/
+Assets/Script/CommandSystemProject/   프로젝트 몫 (프로젝트마다 만든다)
+├─ CommandSystem.asmref          이 폴더를 CommandSystem 어셈블리에 포함
+├─ CommandContextType.cs         명령 종류
+└─ CommandResetFlag.cs           씬 종료 시 진행 처리 방식
+
+함께 배포하는 폴더: Assets/Script/Addressable, Singleton, Utilites
 ```
 
 ---
 
-## 부록 B. 이미지화(만화) 구성안
+## 부록 B. 이 저장소의 상태
+
+모듈이 아니라 이 게임 프로젝트에만 해당하는 내용이다(2026-12-23 기준). 다른 프로젝트에서는 읽지 않아도 된다.
+
+### B.1 연결 상태
+| 할 일(2.3) | 이 저장소에서 부르는 곳 |
+|---|---|
+| `InitInstance()` | `GameManager.Awake` |
+| `OnEnterScene` | `SceneInstance.PreLoad` |
+| `NotifySceneStarted` | `SceneInstance.SetPreLoadState` 에서 `OnStart()` 가 끝난 뒤 |
+| `OnExitScene` | `SceneInstance.Release` |
+| `SetProgressStore` | 부르지 않는다. JSON 파일을 그대로 쓴다 |
+| `SetHost` | **아직 없다.** 일시정지를 쓰려면 `GameTime.SetGameSpeed` 로 멈추고 재개하는 host 를 만들어 등록한다(13.5) |
+| 뒤로가기 처리 | **아직 없다.** `Block Back Input` 을 켜도 달라지는 것이 없다 |
+| 그래프 시작 | **아직 없다.** 게임 코드에서 `CreateNewCommandBehaviour` 를 부르는 곳이 없다 |
+
+- 새 씬은 `SceneInstance` 를 상속하면 자동으로 연결된다.
+- 씬은 반드시 `GameManager.LoadScene(sceneName)` 으로 옮긴다. 그래야 이전 씬의 `OnExitScene` 이 불린다. 다른 방법으로 옮기면 Assert 가 난다.
+
+### B.2 주의
+| 항목 | 영향 | 대처 |
+|---|---|---|
+| Title 씬은 `SetPreLoadState` 를 거치지 않는다 | `NotifySceneStarted` 가 불리지 않아, 씬 준비를 기다리는 명령과 SavePoint 재개가 영원히 기다린다 | Title 에서 쓰는 그래프는 씬 준비 대기 명령을 쓰지 않고, `SavePoint` 의 `Wait Scene On Resume` 을 끈다 |
+| 로딩 중에는 게임 속도가 0 이다 | 이때 일시정지를 걸면 해제한 뒤에도 0 으로 돌아가 게임이 멈춘다 | 로딩이 끝난 뒤에 일시정지를 건다 |
+
+### B.3 참고 자료
+- 아직 고치지 않은 버그와 재현 방법: `Claude_Log/2026-12-10/CommandGraph_QA_사용성_이상상황.md`
+- 시험 코드: `AgentScripts/CommandGraph*Smoke.cs`
+- 작업 기록: `Claude_Log/`
+
+---
+
+## 부록 C. 이미지화(만화) 구성안
 
 나중에 이 문서를 만화·그림 자료로 옮길 때 쓰는 구성 초안이다. 각 에피소드는 위 장의 **장면 메모**를 펼친 것이다.
 
-### B.1 비유 세트 (전 에피소드 공통)
+### C.1 비유 세트 (전 에피소드 공통)
 | 시스템 요소 | 비유 | 그림 포인트 |
 |---|---|---|
 | 그래프 | 철도 노선도 | 격자 배경 위 역(노드)과 선로(연결선) |
@@ -832,23 +1110,24 @@ Assets/Script/CommandSystem/
 | CommandSystem | 관제실 | 번호표(identifier)를 받아 운행 시작 |
 | 진행 저장소 | 운행 일지 | 마지막 깃발 위치를 적어 둔다 |
 
-### B.2 에피소드 구성
+### C.2 에피소드 구성
 | # | 제목(가제) | 다룰 내용 | 매뉴얼 장 |
 |---|---|---|---|
-| 1 | 노선도가 생겼다 | 리스트 → 그래프로 바뀐 이유, 3단계 흐름(그리기·인쇄·운행) | 1, 2 |
-| 2 | 첫 노선 개통 | 그래프 만들기 → 노드 2개 잇기 → 진입 지정 → 저장 | 4 |
+| 1 | 노선도가 생겼다 | 3단계 흐름(그리기·인쇄·운행) | 1 |
+| 2 | 첫 노선 개통 | 그래프 만들기 → 노드 잇기 → 저장 | 4 |
 | 3 | 관제실 사용법 | 그래프 창 화면, 조작, 노드 색과 테두리 | 5 |
-| 4 | 역무원 도감 | 노드 8종 카드 | 6 |
+| 4 | 역무원 도감 | 기본 노드 7종 카드 | 6 |
 | 5 | 칠판과 갈림길 | 그래프 변수, Branch, 조건 | 7 |
 | 6 | 기차가 나뉘고 다시 만난다 | Parallel / Join All·Any, 타임아웃, 병렬 구간 규칙 | 8 |
 | 7 | 깃발을 꽂아라 | SavePoint, 진행 정책, 재 export 시 무효, ResetProgress | 9 |
 | 8 | 검표원과 점검반 | 검증 오류·경고, Export, 빌드 전 검사 | 10, 11 |
-| 9 | 관제실에 번호표 내기 | 게임 코드에서 시작, 씬 연결, 씬 전환 규칙 | 12 |
-| 10 | 새 역무원 채용 | 새 명령·조건 만들기, 공용 책상 vs 개인 사물함(State), 세대 번호 확인 | 13 |
-| 11 | 실시간 관제 화면 | Play Mode 디버그 | 14 |
-| 12 | 알려진 함정 모음 | 주의 사항, FAQ | 15, 16 |
+| 9 | 실시간 관제 화면 | Play Mode 디버그 | 12 |
+| 10 | 관제실에 번호표 내기 | 게임 코드에서 시작, 뒤로가기 막기, 일시정지 | 13 |
+| 11 | 새 역무원 채용 | 새 명령·조건 만들기, 공용 책상 vs 개인 사물함(State), 세대 번호 확인 | 14 |
+| 12 | 새 도시에 철도 놓기 | 다른 프로젝트에 설치하기 | 2 |
+| 13 | 알려진 함정 모음 | 주의 사항, FAQ | 15, 16 |
 
-### B.3 그릴 때 정확해야 하는 사실 (오해 방지)
+### C.3 그릴 때 정확해야 하는 사실 (오해 방지)
 - 출력 포트 하나에는 선이 **하나만** 나간다. 한 출력에서 두 갈래로 그리면 틀린 그림이다(갈래는 Parallel 로만).
 - 입력 포트는 노드당 하나지만 여러 선이 **들어올** 수 있다.
 - Join Any 는 **같은 Parallel 에서 나온** 기차만 멈춘다. 다른 노선의 기차는 멈추지 않는다.
