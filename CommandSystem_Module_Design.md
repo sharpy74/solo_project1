@@ -1,6 +1,6 @@
 # CommandSystem 모듈 분리 설계
 
-> 작성일: 2026-12-23 / 상태: **2단계까지 구현 완료, 3단계부터 대기** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
+> 작성일: 2026-12-23 / 상태: **3단계까지 구현 완료, 4단계부터 대기** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
 
 ## 1. 목표
 `Assets/Script/CommandSystem/` 을 다른 프로젝트에서도 **모듈 코드를 고치지 않고** 쓸 수 있게 한다(git 서브모듈로 옮길 수 있는 상태).
@@ -19,6 +19,7 @@
 |---|---|---|
 | `CommandContextType` | 프로젝트가 갖는다. `.asmref` 로 모듈 어셈블리에 포함 | 프로젝트마다 값을 추가한다 (사용자) |
 | `CommandResetFlag` | 위와 같음 | 위와 같음 (사용자) |
+| `WaitEnterScene`, `WaitForSeconds` 명령 | **모듈에서 삭제**. 필요한 프로젝트가 만든다 | 프로젝트별 명령이다 (사용자) |
 | `CommandContextFlag` | **삭제**. 뒤로가기 차단만 모듈 기본 기능(bool)으로 남긴다 | 프로젝트별로 늘릴 필요가 없다 (사용자) |
 | `CommandSystem.Impl.cs` | **삭제**. 프로젝트가 구현체를 등록한다 | 게임 코드를 불러야 하므로 `.asmref` 로는 풀리지 않는다 (제안) |
 | BUG-04, 17 | 이 작업에서 고치지 않는다 | 보류 (사용자) |
@@ -29,11 +30,7 @@
 Assets/Script/CommandSystem/              모듈
   CommandSystem.asmdef                    패키지만 참조
   ICommandSystemHost.cs                   신규
-  ProjectTemplate~/                       신규. Unity 가 무시하는 견본 폴더
-    CommandSystem.asmref
-    CommandContextType.cs
-    CommandResetFlag.cs
-Assets/Script/CommandSystemProject/       프로젝트마다 견본을 복사해 만든다
+Assets/Script/CommandSystemProject/       프로젝트마다 만든다(내용은 4.3)
   CommandSystem.asmref                    이 폴더를 CommandSystem 어셈블리에 포함
   CommandContextType.cs
   CommandResetFlag.cs
@@ -94,13 +91,30 @@ public interface ICommandSystemHost
 - `OnGraphInterrupted` 는 `CommandResetFlag` 를 프로젝트가 늘릴 수 있게 하려고 둔다. 이것이 없으면 값을 추가해도 처리할 때마다 모듈의 `OnExitScene` 을 고쳐야 한다. 지금은 값이 `None` 뿐이라 할 일이 없다.
 
 ### 4.3 enum 2개와 `.asmref`
-- 파일을 옮기기만 하고 내용은 그대로 둔다. 어셈블리 이름이 `CommandSystem` 그대로라 그래프 에셋의 명령 타입 정보는 바뀌지 않는다.
+- `CommandSystemProject/` 로 옮긴다. 어셈블리 이름이 `CommandSystem` 그대로라 그래프 에셋의 명령 타입 정보는 바뀌지 않는다.
 - 규칙
-  - 모듈이 쓰는 값은 지우지 않는다: `CommandContextType` 의 기본 명령 9개, `CommandResetFlag.None`. 빠지면 컴파일 오류가 난다. 견본 파일에 "모듈 필수 값" 주석을 단다.
+  - 모듈이 쓰는 값은 지우지 않는다: `CommandContextType` 의 기본 명령 7개, `CommandResetFlag.None`. 빠지면 컴파일 오류가 난다. 파일에 "모듈 필수 값" 주석으로 구분해 둔다.
   - `CommandContextType` 은 에셋에 저장되지 않으므로 순서를 바꿔도 된다.
   - `CommandResetFlag` 는 에셋에 **숫자로 저장된다.** `None = 0` 을 고정하고, 이미 쓴 값의 숫자를 바꾸지 않는다.
 - 남는 단점: 모듈에 기본 명령을 추가하면 각 프로젝트도 `CommandContextType` 에 값을 추가해야 한다. 컴파일 오류로 드러난다.
 - `.asmref` 폴더의 코드는 모듈 asmdef 가 참조하는 것만 쓸 수 있다. enum 만 두고, 새 명령·조건 클래스는 게임 코드 쪽에 둔다.
+
+#### 새 프로젝트에서 만들 파일
+모듈만으로는 컴파일되지 않는다. 프로젝트에 폴더를 만들고 아래 3개를 넣는다. 모듈 안에 견본은 두지 않는다. 같은 내용을 두 벌로 관리하게 되기 때문이다 (사용자, 2026-12-23).
+
+| 파일 | 내용 |
+|---|---|
+| `CommandSystem.asmref` | `{ "reference": "GUID:3b16165a026037e47ba259f876dc0861" }` (모듈 `CommandSystem.asmdef` 의 GUID) |
+| `CommandContextType.cs` | `SavePoint, SetVariable, Branch, Parallel, Join, End, Start` + 프로젝트 값 |
+| `CommandResetFlag.cs` | `None = 0` + 프로젝트 값 |
+
+#### 대기 명령 2개 삭제 (사용자, 2026-12-23)
+- `WaitEnterScene`, `WaitForSeconds` 명령과 enum 값을 모듈에서 지운다. 모듈에는 Start, End, Branch, Parallel, Join, SavePoint, SetVariable 이 남는다.
+- 프로젝트가 같은 명령을 만들 수 있도록 필요한 기능은 공개한다.
+  - 시간 대기: `CommandSystem.WaitForSeconds(seconds, callback, execution)`
+  - 씬 시작 대기: `CommandSystem.IsSceneStarted`, `CommandSystem.RegisterSceneStartWaiter(execution)` (`internal` 에서 `public` 으로 변경)
+- 예시는 `AgentScripts/CommandGraphSmoke.cs` 의 `SmokeWait`, `SmokeWaitScene`. 지운 원본은 git 기록(커밋 `1f668ac6`)에 있다.
+- `WaitEnterScene` 을 `CommandSystemProject/` 에 넣어 확인했다. 파일 하나와 enum 값 하나로 노드 메뉴에 나타나고 동작한다(확인 뒤 삭제).
 
 ### 4.4 프로젝트 어셈블리 참조 제거
 
@@ -120,9 +134,9 @@ UniTask 와 Addressables 는 패키지이므로 쓰는 프로젝트가 설치한
 |---|---|---|---|
 | 1 | 완료 (2026-12-23) | `CommandContextFlag` 삭제, `blockBackInput` 과 `IsBackInputBlocked` 추가 | `CommandContext`, `CommandGraphRunner`, `CommandSystem`, `CommandNodeInspector`(주석) |
 | 2 | 완료 (2026-12-23) | `ICommandSystemHost` 추가, `Impl.cs` 삭제, `GameTime` 참조 제거 | `CommandSystem`, `ICommandSystemHost`, asmdef, `AgentScripts/CommandGraphSmoke` |
-| 3 | 대기 | enum 2개 이동, `.asmref` 와 `ProjectTemplate~` 추가 | 파일 이동 |
+| 3 | 완료 (2026-12-23) | enum 2개 이동, `.asmref` 추가, 대기 명령 2개 삭제 | 파일 이동, `Command/`, `AgentScripts` |
 | 4 | 대기 | `AddressableBundleLoader` 분리, 쓰지 않는 참조 제거 | `CommandSystem`, asmdef 2개 |
-| 5 | 대기 | 매뉴얼·설계 문서 갱신 | `CommandSystem_Manual.md`, `CommandGraph_Design.md` |
+| 5 | 대기 | 매뉴얼·설계 문서 갱신. 매뉴얼에 "새 프로젝트에 설치하기" 추가(4.3) | `CommandSystem_Manual.md`, `CommandGraph_Design.md` |
 
 git 서브모듈로 실제로 떼어 내는 일(저장소 생성, 문서와 `AgentScripts` 배치)은 이 문서의 범위 밖이다.
 
@@ -131,7 +145,7 @@ git 서브모듈로 실제로 떼어 내는 일(저장소 생성, 문서와 `Age
 | 항목 | 내용 |
 |---|---|
 | 기존 그래프 | 1단계 뒤 내용 해시가 바뀌어 한 번 "export 필요"로 표시된다. 다시 export 하면 된다. SavePoint 로 저장된 위치는 버전이 올라가 처음부터 시작한다 |
-| `.asmref` 없이 enum 만 만든 경우 | 모듈이 컴파일되지 않는다. 매뉴얼의 설치 순서에 "견본 폴더를 통째로 복사"로 적는다 |
+| `.asmref` 없이 enum 만 만든 경우 | 모듈이 컴파일되지 않는다. 매뉴얼의 설치 순서에 만들 파일 3개와 내용을 적는다(5단계) |
 | BUG-04, 17 | 2단계 뒤에도 남는다. 속도 쪽(BUG-17)은 프로젝트의 구현체에서, 씬 이동 정리(BUG-04)는 모듈에서 고치게 된다 |
 
 ## 7. 확인할 것
@@ -139,5 +153,5 @@ git 서브모듈로 실제로 떼어 내는 일(저장소 생성, 문서와 `Age
 | # | 질문 | 제안 |
 |---|---|---|
 | 1 | `MoveNextImmediate` 를 함께 없애도 되는가 | **결정: 없앤다** (사용자, 2026-12-23) |
-| 2 | 프로젝트 쪽 폴더 이름 | `Assets/Script/CommandSystemProject/` |
-| 3 | `OnGraphInterrupted` 를 지금 넣을 것인가 | 넣는다. 나중에 추가하면 이미 쓰는 프로젝트의 구현체가 모두 깨진다 |
+| 2 | 프로젝트 쪽 폴더 이름 | **결정:** `Assets/Script/CommandSystemProject/` |
+| 3 | `OnGraphInterrupted` 를 지금 넣을 것인가 | **결정: 넣는다** (2단계에서 추가). 나중에 추가하면 이미 쓰는 프로젝트의 구현체가 모두 깨진다 |

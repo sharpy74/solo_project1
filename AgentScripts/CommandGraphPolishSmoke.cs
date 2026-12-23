@@ -32,6 +32,39 @@ public static class CommandGraphPolishSmoke
 
     // ---------- 도우미 ----------
 
+    /// <summary>시험 전용 대기 명령(실시간). 대기 명령은 프로젝트가 만들므로 모듈에는 없다.</summary>
+    public sealed class SmokeWait : CommandContext
+    {
+        private sealed class State : CommandContextState
+        {
+            public WaitForSecondsHandle handle;
+            public override void Reset() => handle = null;
+        }
+
+        private static readonly Action<CommandExecution> ON_WAIT_END = execution => execution.Complete(0);
+
+        public float second;
+
+        public override CommandContextType CommandContextType => CommandContextType.End; // 테스트 전용(값 무관)
+        public override int OutputPortCount => 1;
+        public override CommandContextState CreateState() => new State();
+        public override void OnEnter(CommandExecution execution) => execution.GetState<State>().handle = CommandSystem.WaitForSeconds(second, ON_WAIT_END, execution);
+        public override void OnStop(CommandExecution execution) => execution.GetState<State>().handle.StopOperation();
+    }
+
+    /// <summary>
+    /// 로드된 데이터의 명령을 시험용으로 바꾼다. 시험 전용 명령은 에셋에 저장할 수 없어 Play Mode 에서만 끼워 넣는다.
+    /// 원래 명령을 반환하므로 시험이 끝나면 되돌린다.
+    /// </summary>
+    private static CommandContext SwapContext(int identifier, int nodeIndex, CommandContext context)
+    {
+        var datas = (Dictionary<int, CommandGraphData>)typeof(CommandSystem).GetField("GRAPH_DATAS", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        var contexts = (CommandContext[])typeof(CommandGraphData).GetField("contexts", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(datas[identifier]);
+        CommandContext original = contexts[nodeIndex];
+        contexts[nodeIndex] = context;
+        return original;
+    }
+
     private static void Check(string name, bool condition, string detail = "")
     {
         if (!condition) failCount++;
@@ -120,7 +153,7 @@ public static class CommandGraphPolishSmoke
 
     private static CommandVariableReference Ref(string name, CommandVariableType type) => new CommandVariableReference(name, type, -1);
 
-    /// <summary>Wait(1.5) → Branch(count == 1) → True: End / False: SetVariable(count += 1). 변수 count(Int), flag(Bool).</summary>
+    /// <summary>SavePoint → Branch(count == 1) → True: End / False: SetVariable(count += 1). 변수 count(Int), flag(Bool).</summary>
     private static CommandGraph BuildEditGraph()
     {
         CommandGraph target = ScriptableObject.CreateInstance<CommandGraph>();
@@ -139,7 +172,7 @@ public static class CommandGraphPolishSmoke
         Set(increase, "operation", CommandVariableOperation.Add);
         Set(increase, "intValue", 1);
 
-        int wait = target.AddNode(Set(new WaitForSeconds(), "second", 1.5f), new Vector2(0, 0));
+        int wait = target.AddNode(Set(new SavePoint(), "waitSceneOnResume", false), new Vector2(0, 0));
         int branch = target.AddNode(Set(new Branch(), "condition", condition), new Vector2(250, 0));
         int end = target.AddNode(new End(), new Vector2(500, -60));
         int setVar = target.AddNode(increase, new Vector2(500, 80));
@@ -175,7 +208,7 @@ public static class CommandGraphPolishSmoke
     private static async Task TestCopyPaste()
     {
         CommandGraphSelection selection = window.Selection;
-        int wait = FindNodeId(graph, CommandContextType.WaitForSeconds);
+        int wait = FindNodeId(graph, CommandContextType.SavePoint);
         int branch = FindNodeId(graph, CommandContextType.Branch);
         int nodeCount = graph.Nodes.Count;
         int edgeCount = graph.Edges.Count;
@@ -203,7 +236,7 @@ public static class CommandGraphPolishSmoke
         CommandGraphNode newBranchNode = graph.FindNodeOrNull(newBranch);
         bool deepCopied = newWaitNode != null && newBranchNode != null
             && !ReferenceEquals(oldWaitNode.Context, newWaitNode.Context)
-            && (float)Get(newWaitNode.Context, "second") == 1.5f
+            && !(bool)Get(newWaitNode.Context, "waitSceneOnResume")
             && !ReferenceEquals(((Branch)oldBranchNode.Context).Condition, ((Branch)newBranchNode.Context).Condition)
             && ((Branch)newBranchNode.Context).Condition is VariableCondition;
         Check("1-6 깊은 복사(명령·중첩 조건이 새 인스턴스, 값 유지)", deepCopied);
@@ -254,7 +287,7 @@ public static class CommandGraphPolishSmoke
     {
         CommandGraphSelection selection = window.Selection;
         int start = CommandGraph.START_NODE_ID;
-        int wait = FindNodeId(graph, CommandContextType.WaitForSeconds);
+        int wait = FindNodeId(graph, CommandContextType.SavePoint);
         int nodeCount = graph.Nodes.Count;
 
         CommandNodeView startView = window.Canvas.FindNodeViewOrNull(start);
@@ -415,7 +448,7 @@ public static class CommandGraphPolishSmoke
         target.Identifier = PLAY_ID;
         target.AutoExportOnSave = false;
         target.ExcludeFromBuildCheck = true;
-        int wait = target.AddNode(Set(new WaitForSeconds(), "second", 3.0f), new Vector2(0, 0));
+        int wait = target.AddNode(new SavePoint(), new Vector2(0, 0));
         int end = target.AddNode(new End(), new Vector2(250, 0));
         target.EntryNodeId = wait;
         target.Connect(wait, 0, end);
@@ -445,8 +478,9 @@ public static class CommandGraphPolishSmoke
         Check("P2 실행 전: 실행 중 아님", idle, window.DebugText);
 
         CommandSystem.ResetProgress(PLAY_ID);
+        CommandContext waitSlot = SwapContext(PLAY_ID, 1, new SmokeWait { second = 3.0f }); // Start 0, 대기 자리 1
         bool started = CommandSystem.CreateNewCommandBehaviour(PLAY_ID);
-        int waitId = FindNodeId(target, CommandContextType.WaitForSeconds);
+        int waitId = FindNodeId(target, CommandContextType.SavePoint);
         bool running = await WaitUntil(() => window.Canvas.FindNodeViewOrNull(waitId)?.RunningFlowCount == 1, 2.0f);
         Check("P3 실행 중 노드 하이라이트(Wait)", started && running, window.DebugText);
         Check("P4 상태 표시: 실행 중 1개 · 흐름 1개", window.DebugText.Contains("실행 중 1개") && window.DebugText.Contains("흐름 1개"), window.DebugText);
@@ -456,7 +490,7 @@ public static class CommandGraphPolishSmoke
         int index = target.FindNodeIndex(waitId);
         SerializedObject so = new SerializedObject(target);
         Undo.IncrementCurrentGroup();
-        so.FindProperty($"nodes.Array.data[{index}].context.second").floatValue = 9.0f;
+        so.FindProperty($"nodes.Array.data[{index}].context.waitSceneOnResume").boolValue = false;
         so.ApplyModifiedProperties();
         bool outdated = await WaitUntil(() => window.DebugHighlighter.State == CommandGraphDebugState.Outdated, 2.0f);
         Check("P6 그래프가 데이터와 다르면 Outdated, 하이라이트 해제", outdated && window.Canvas.FindNodeViewOrNull(waitId)?.RunningFlowCount == 0, window.DebugText);
@@ -466,6 +500,7 @@ public static class CommandGraphPolishSmoke
 
         bool finished = await WaitUntil(() => window.DebugHighlighter.State == CommandGraphDebugState.Idle, 5.0f);
         Check("P8 실행 끝나면 하이라이트 해제", finished && window.Canvas.FindNodeViewOrNull(waitId)?.RunningFlowCount == 0, window.DebugText);
+        SwapContext(PLAY_ID, 1, waitSlot);
 
         return Finish();
     }

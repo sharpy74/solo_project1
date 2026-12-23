@@ -121,7 +121,7 @@ public static partial class CommandSystem
         }
     }
 
-    /// <summary>SceneInstance.OnStart 가 끝난 뒤 호출한다. 대기 중인 WaitEnterScene / SavePoint 흐름을 일괄 진행한다.</summary>
+    /// <summary>SceneInstance.OnStart 가 끝난 뒤 호출한다. RegisterSceneStartWaiter 로 대기 중인 흐름을 일괄 진행한다.</summary>
     public static void NotifySceneStarted()
     {
         // 대기 목록 순회 중 새로 진입한 대기 명령이 즉시 진행되도록 먼저 상태를 바꾼다.
@@ -165,7 +165,12 @@ public static partial class CommandSystem
         isSceneStarted = false;
     }
 
-    internal static void RegisterSceneStartWaiter(CommandExecution execution)
+    /// <summary>
+    /// 씬 시작(NotifySceneStarted)까지 흐름을 대기시킨다. 시작되면 출력 0 번으로 진행한다.
+    /// 이미 시작된 상태면 등록하지 말고 바로 Complete 를 호출한다(<see cref="IsSceneStarted"/> 로 확인).
+    /// 흐름이 정지되면 자동으로 무효가 되므로 따로 해제하지 않는다.
+    /// </summary>
+    public static void RegisterSceneStartWaiter(CommandExecution execution)
     {
         Debug.Assert(!isSceneStarted, "씬이 이미 시작된 상태에서는 대기 등록 없이 진행해야 합니다.");
         SCENE_START_WAITERS.Add(new SceneStartWaiter(execution));

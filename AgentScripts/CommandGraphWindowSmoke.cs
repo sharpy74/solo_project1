@@ -73,8 +73,18 @@ public static class CommandGraphWindowSmoke
         AssetDatabase.CreateFolder(folder.Substring(0, slash), folder.Substring(slash + 1));
     }
 
+    /// <summary>count 를 바꾸지 않는 SetVariable(병렬 구간을 채우는 용도).</summary>
+    private static SetVariable KeepCount()
+    {
+        SetVariable command = new SetVariable();
+        Set(command, "variable", Ref("count", CommandVariableType.Int));
+        Set(command, "operation", CommandVariableOperation.Add);
+        Set(command, "intValue", 0);
+        return command;
+    }
+
     /// <summary>
-    /// 샘플: Start → WaitEnterScene → Parallel(2) → Wait 1s / Wait 2s → Join(All) → SetVariable(count += 1)
+    /// 샘플: Start → SavePoint → Parallel(2) → SetVariable / SetVariable → Join(All) → SetVariable(count += 1)
     ///       → Branch(count == 1) → True: SavePoint → End / False: End
     /// </summary>
     private static CommandGraph BuildSampleGraph()
@@ -97,10 +107,10 @@ public static class CommandGraphWindowSmoke
         Set(isFirst, "compareOperator", CommandCompareOperator.Equal);
         Set(isFirst, "intValue", 1);
 
-        int enter = graph.AddNode(new WaitEnterScene(), new Vector2(0, 0));
+        int enter = graph.AddNode(new SavePoint(), new Vector2(0, 0));
         int parallel = graph.AddNode(Set(new Parallel(), "flowCount", 2), new Vector2(240, 0));
-        int wait1 = graph.AddNode(Set(new WaitForSeconds(), "second", 1.0f), new Vector2(480, -90));
-        int wait2 = graph.AddNode(Set(new WaitForSeconds(), "second", 2.0f), new Vector2(480, 90));
+        int wait1 = graph.AddNode(KeepCount(), new Vector2(480, -90));
+        int wait2 = graph.AddNode(KeepCount(), new Vector2(480, 90));
         int join = graph.AddNode(Set(new Join(), "mode", CommandJoinMode.All), new Vector2(720, 0));
         int setVar = graph.AddNode(increase, new Vector2(960, 0));
         int branch = graph.AddNode(Set(new Branch(), "condition", isFirst), new Vector2(1200, 0));

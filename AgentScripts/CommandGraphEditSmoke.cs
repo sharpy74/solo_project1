@@ -187,10 +187,10 @@ public static class CommandGraphEditSmoke
 
     private static async Task TestModelUndoRedo()
     {
-        int wait = model.AddNode(typeof(WaitForSeconds), new Vector2(0, 0));
+        int save = model.AddNode(typeof(SavePoint), new Vector2(0, 0));
         int end = model.AddNode(typeof(End), new Vector2(300, 0));
         int parallel = model.AddNode(typeof(Parallel), new Vector2(300, 150));
-        Check("1-1 노드 추가 3개(+Start), ID 2·3·4", graph.Nodes.Count == 4 && wait == 2 && end == 3 && parallel == 4, Ids());
+        Check("1-1 노드 추가 3개(+Start), ID 2·3·4", graph.Nodes.Count == 4 && save == 2 && end == 3 && parallel == 4, Ids());
         Check("1-2 뷰 반영", await WaitViewSynced());
 
         UndoStep();
@@ -199,11 +199,11 @@ public static class CommandGraphEditSmoke
         Check("1-4 Redo: 같은 ID 로 복원", graph.Nodes.Count == 4 && graph.FindNodeIndex(parallel) == 3, Ids());
         Check("1-5 Undo/Redo 후 뷰 반영", await WaitViewSynced());
 
-        model.Connect(wait, 0, end);
-        model.Connect(wait, 0, parallel);
-        Check("1-6 같은 출력 포트 재연결은 교체", graph.Edges.Count == 1 && HasEdge(wait, 0, parallel));
+        model.Connect(save, 0, end);
+        model.Connect(save, 0, parallel);
+        Check("1-6 같은 출력 포트 재연결은 교체", graph.Edges.Count == 1 && HasEdge(save, 0, parallel));
         UndoStep();
-        Check("1-7 Undo: 이전 연결 복원", graph.Edges.Count == 1 && HasEdge(wait, 0, end));
+        Check("1-7 Undo: 이전 연결 복원", graph.Edges.Count == 1 && HasEdge(save, 0, end));
 
         int join = model.AddNodeConnected(typeof(Join), new Vector2(600, 150), parallel, 1, true);
         Check("1-8 출력 포트에서 노드 생성 + 자동 연결", graph.Nodes.Count == 5 && HasEdge(parallel, 1, join));
@@ -212,26 +212,26 @@ public static class CommandGraphEditSmoke
         RedoStep();
         Check("1-10 Redo 로 노드·연결 함께 복원", graph.Nodes.Count == 5 && HasEdge(parallel, 1, join));
 
-        int before = model.AddNodeConnected(typeof(WaitForSeconds), new Vector2(150, 300), end, 0, false);
+        int before = model.AddNodeConnected(typeof(SavePoint), new Vector2(150, 300), end, 0, false);
         Check("1-11 입력 포트에서 노드 생성 + 자동 연결(새 노드 출력 0 → 입력)", HasEdge(before, 0, end));
 
-        Vector2 oldWait = graph.FindNodeOrNull(wait).Position;
+        Vector2 oldSave = graph.FindNodeOrNull(save).Position;
         Vector2 oldEnd = graph.FindNodeOrNull(end).Position;
-        model.MoveNodes(new List<int> { wait, end }, new List<Vector2> { new Vector2(10, 20), new Vector2(330, 40) });
-        Check("1-12 여러 노드 이동", graph.FindNodeOrNull(wait).Position == new Vector2(10, 20) && graph.FindNodeOrNull(end).Position == new Vector2(330, 40));
+        model.MoveNodes(new List<int> { save, end }, new List<Vector2> { new Vector2(10, 20), new Vector2(330, 40) });
+        Check("1-12 여러 노드 이동", graph.FindNodeOrNull(save).Position == new Vector2(10, 20) && graph.FindNodeOrNull(end).Position == new Vector2(330, 40));
         UndoStep();
-        Check("1-13 Undo 1단계로 이동 전체 복원", graph.FindNodeOrNull(wait).Position == oldWait && graph.FindNodeOrNull(end).Position == oldEnd);
+        Check("1-13 Undo 1단계로 이동 전체 복원", graph.FindNodeOrNull(save).Position == oldSave && graph.FindNodeOrNull(end).Position == oldEnd);
 
-        model.SetEntryNode(wait);
-        Check("1-14 진입 노드 지정", graph.EntryNodeId == wait);
+        model.SetEntryNode(save);
+        Check("1-14 진입 노드 지정", graph.EntryNodeId == save);
         CommandNodeView entryView = null;
-        await WaitUntil(() => (entryView = window.Canvas.FindNodeViewOrNull(wait)) != null && entryView.ClassListContains(CommandNodeView.USS_ENTRY), 2.0f);
+        await WaitUntil(() => (entryView = window.Canvas.FindNodeViewOrNull(save)) != null && entryView.ClassListContains(CommandNodeView.USS_ENTRY), 2.0f);
         Check("1-15 진입 노드 표시 갱신", entryView != null && entryView.ClassListContains(CommandNodeView.USS_ENTRY));
 
         int edgesBefore = graph.Edges.Count;
         string idsBefore = Ids();
         model.RemoveNodes(new List<int> { parallel });
-        Check("1-16 노드 삭제 시 붙은 연결도 삭제", graph.FindNodeIndex(parallel) < 0 && !HasEdge(parallel, 1, join) && !HasEdge(wait, 0, parallel));
+        Check("1-16 노드 삭제 시 붙은 연결도 삭제", graph.FindNodeIndex(parallel) < 0 && !HasEdge(parallel, 1, join) && !HasEdge(save, 0, parallel));
         UndoStep();
         Check("1-17 Undo: 노드·연결·ID 그대로 복원", Ids() == idsBefore && graph.Edges.Count == edgesBefore, $"{Ids()} / edges {graph.Edges.Count}");
 
@@ -282,24 +282,24 @@ public static class CommandGraphEditSmoke
     {
         CommandGraphSelection selection = window.Selection;
         CommandNodeInspector inspector = window.NodeInspector;
-        int wait = FindNodeId(CommandContextType.WaitForSeconds);
+        int save = FindNodeId(CommandContextType.SavePoint);
 
-        selection.Set(wait);
-        Check("3-1 선택 표시", window.Canvas.FindNodeViewOrNull(wait).IsSelected);
-        Check("3-2 노드 인스펙터 바인딩", inspector.BoundNodeId == wait && inspector.FieldCount >= 2, $"bound {inspector.BoundNodeId}, fields {inspector.FieldCount}");
+        selection.Set(save);
+        Check("3-1 선택 표시", window.Canvas.FindNodeViewOrNull(save).IsSelected);
+        Check("3-2 노드 인스펙터 바인딩", inspector.BoundNodeId == save && inspector.FieldCount >= 2, $"bound {inspector.BoundNodeId}, fields {inspector.FieldCount}");
 
         // 인스펙터 경로로 값 변경 → 데이터 반영
-        int index = graph.FindNodeIndex(wait);
+        int index = graph.FindNodeIndex(save);
         SerializedObject so = new SerializedObject(graph);
         Undo.IncrementCurrentGroup();
-        so.FindProperty($"nodes.Array.data[{index}].context.second").floatValue = 3.5f;
+        so.FindProperty($"nodes.Array.data[{index}].context.waitSceneOnResume").boolValue = false;
         so.ApplyModifiedProperties();
         await WaitUntil(() => UnityEditor.EditorUtility.GetDirtyCount(graph) >= 0, 0.3f);
-        Check("3-3 값 변경 후 인스펙터 재바인딩 없음(같은 노드)", inspector.BoundNodeId == wait);
+        Check("3-3 값 변경 후 인스펙터 재바인딩 없음(같은 노드)", inspector.BoundNodeId == save);
         UndoStep();
 
         selection.Set(FindNodeId(CommandContextType.End));
-        selection.Add(wait);
+        selection.Add(save);
         Check("3-4 다중 선택 시 인스펙터는 안내만", selection.Count == 2 && inspector.BoundNodeId == CommandGraph.NO_NODE);
 
         // 선택 노드 삭제(Delete 명령 경로) 후 Undo
@@ -375,15 +375,15 @@ public static class CommandGraphEditSmoke
         await Task.Delay(100);
 
         // 5-1 노드 드래그
-        int wait = FindNodeId(CommandContextType.WaitForSeconds);
-        Vector2 oldPosition = graph.FindNodeOrNull(wait).Position;
-        Vector2 start = HeaderPoint(wait);
+        int save = FindNodeId(CommandContextType.SavePoint);
+        Vector2 oldPosition = graph.FindNodeOrNull(save).Position;
+        Vector2 start = HeaderPoint(save);
         await Drag(start, start + new Vector2(60, 30));
-        Vector2 moved = graph.FindNodeOrNull(wait).Position - oldPosition;
+        Vector2 moved = graph.FindNodeOrNull(save).Position - oldPosition;
         Check("5-1 노드 드래그 이동", (moved - new Vector2(60, 30)).sqrMagnitude < 1.0f, moved.ToString());
-        Check("5-2 클릭한 노드 선택", window.Selection.Single == wait);
+        Check("5-2 클릭한 노드 선택", window.Selection.Single == save);
         UndoStep();
-        Check("5-3 Undo: 이동 복원", graph.FindNodeOrNull(wait).Position == oldPosition);
+        Check("5-3 Undo: 이동 복원", graph.FindNodeOrNull(save).Position == oldPosition);
         await WaitViewSynced();
         await Task.Delay(100);
 
@@ -431,7 +431,7 @@ public static class CommandGraphEditSmoke
     private static void TestCreateMenuTypes()
     {
         IReadOnlyList<Type> types = CommandNodeCreateDropdown.GetCreatableTypes();
-        Type[] expected = { typeof(WaitEnterScene), typeof(WaitForSeconds), typeof(SavePoint), typeof(SetVariable), typeof(Branch), typeof(Parallel), typeof(Join), typeof(End) };
+        Type[] expected = { typeof(SavePoint), typeof(SetVariable), typeof(Branch), typeof(Parallel), typeof(Join), typeof(End) };
         bool all = true;
         for (int i = 0; i < expected.Length; i++)
         {
@@ -439,7 +439,7 @@ public static class CommandGraphEditSmoke
             for (int j = 0; j < types.Count; j++) found |= types[j] == expected[i];
             all &= found;
         }
-        Check("6-1 생성 메뉴가 명령 타입 8종을 모두 수집", all && types.Count == expected.Length, types.Count.ToString());
+        Check("6-1 생성 메뉴가 명령 타입 6종을 모두 수집", all && types.Count == expected.Length, types.Count.ToString());
     }
 
     private static int FindNodeId(CommandContextType type)

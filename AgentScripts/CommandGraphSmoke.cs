@@ -31,6 +31,39 @@ public static class CommandGraphSmoke
         }
     }
 
+    /// <summary>시험 전용 대기 명령(실시간). 대기 명령은 프로젝트가 만들므로 모듈에는 없다.</summary>
+    public sealed class SmokeWait : CommandContext
+    {
+        private sealed class State : CommandContextState
+        {
+            public WaitForSecondsHandle handle;
+            public override void Reset() => handle = null;
+        }
+
+        private static readonly Action<CommandExecution> ON_WAIT_END = execution => execution.Complete(0);
+
+        public float second;
+
+        public override CommandContextType CommandContextType => CommandContextType.End; // 테스트 전용(값 무관)
+        public override int OutputPortCount => 1;
+        public override CommandContextState CreateState() => new State();
+        public override void OnEnter(CommandExecution execution) => execution.GetState<State>().handle = CommandSystem.WaitForSeconds(second, ON_WAIT_END, execution);
+        public override void OnStop(CommandExecution execution) => execution.GetState<State>().handle.StopOperation();
+    }
+
+    /// <summary>시험 전용 씬 시작 대기 명령. 프로젝트가 공개 API 만으로 만들 수 있는지도 함께 확인한다.</summary>
+    public sealed class SmokeWaitScene : CommandContext
+    {
+        public override CommandContextType CommandContextType => CommandContextType.End; // 테스트 전용(값 무관)
+        public override int OutputPortCount => 1;
+
+        public override void OnEnter(CommandExecution execution)
+        {
+            if (CommandSystem.IsSceneStarted) execution.Complete(0);
+            else CommandSystem.RegisterSceneStartWaiter(execution);
+        }
+    }
+
     /// <summary>시험용 host. 호출을 기록하고, 프로젝트 구현체처럼 GameTime 으로 멈춘다.</summary>
     private sealed class SmokeHost : ICommandSystemHost
     {
@@ -133,7 +166,7 @@ public static class CommandGraphSmoke
     }
 
     private static SmokeLog Log(string label, bool appendInt0 = false) => new SmokeLog { label = label, appendInt0 = appendInt0 };
-    private static WaitForSeconds Wait(float second) => Set(new WaitForSeconds(), "second", second);
+    private static SmokeWait Wait(float second) => new SmokeWait { second = second };
     private static Parallel Par(int count) => Set(new Parallel(), "flowCount", count);
     private static Join JoinOf(CommandJoinMode mode) => Set(new Join(), "mode", mode);
     private static Branch BranchOf(CommandCondition condition) => Set(new Branch(), "condition", condition);
@@ -217,7 +250,7 @@ public static class CommandGraphSmoke
 
         int baseRunners = CommandSystem.ActiveRunnerCount;
 
-        // 1. Parallel → WaitForSeconds ×2 → Join All → SetVariable → Branch(VariableCondition) → End
+        // 1. Parallel → SmokeWait ×2 → Join All → SetVariable → Branch(VariableCondition) → End
         {
             G g = new G();
             int start = g.Add(Log("start"));
@@ -406,10 +439,10 @@ public static class CommandGraphSmoke
             Check("8. Once: 완료 후 재시작 불가, ResetProgress 후 가능", first && completed && !second && third && Logs() == "once,once", $"{first}/{completed}/{second}/{third} {Logs()}");
         }
 
-        // 9. WaitEnterScene
+        // 9. 씬 시작 대기(프로젝트가 만드는 WaitEnterScene 과 같은 방식)
         {
             G g = new G();
-            g.Chain(g.Add(new WaitEnterScene()), g.Add(Log("entered")));
+            g.Chain(g.Add(new SmokeWaitScene()), g.Add(Log("entered")));
             Register(g.Build(90013, CommandProgressPolicy.AlwaysFromStart));
 
             Reset();
@@ -421,7 +454,7 @@ public static class CommandGraphSmoke
             CommandSystem.CreateNewCommandBehaviour(90013);
             string waiting = Logs();
             CommandSystem.NotifySceneStarted();
-            Check("9. WaitEnterScene: 씬 시작 전 대기, 통지 후 진행, 시작 후면 즉시", started == "entered" && waiting == "" && Logs() == "entered", $"'{started}' '{waiting}' '{Logs()}'");
+            Check("9. 씬 시작 대기: 씬 시작 전 대기, 통지 후 진행, 시작 후면 즉시", started == "entered" && waiting == "" && Logs() == "entered", $"'{started}' '{waiting}' '{Logs()}'");
         }
 
         // 10. 무한 루프 진입 상한 → Assert 후 중단, 레지스트리 정리
@@ -442,7 +475,7 @@ public static class CommandGraphSmoke
         // 10-1. 뒤로가기 차단: 머물러 있는 노드의 값만 반영한다
         {
             G g = new G();
-            WaitForSeconds block = Set(Wait(0.3f), "blockBackInput", true);
+            SmokeWait block = Set(Wait(0.3f), "blockBackInput", true);
             g.Chain(g.Add(block), g.Add(Wait(0.3f)));
             Register(g.Build(90016, CommandProgressPolicy.AlwaysFromStart));
 

@@ -19,7 +19,7 @@ public readonly struct CommandConditionContext
 
 /// <summary>
 /// Branch 등에서 쓰는 조건. 흐름이 도착한 순간 한 번 평가된다.
-/// 프로젝트 전용 조건(게임 상태 조회형)은 RequireImplement/Conditions/ 에 추가한다.
+/// 프로젝트 전용 조건(게임 상태 조회형)은 모듈 밖의 게임 코드에 추가한다.
 /// </summary>
 [Serializable]
 public abstract class CommandCondition

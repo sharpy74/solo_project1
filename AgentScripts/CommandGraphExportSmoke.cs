@@ -27,6 +27,39 @@ public static class CommandGraphExportSmoke
 
     // ---------- 도우미 ----------
 
+    /// <summary>시험 전용 대기 명령(실시간). 대기 명령은 프로젝트가 만들므로 모듈에는 없다.</summary>
+    public sealed class SmokeWait : CommandContext
+    {
+        private sealed class State : CommandContextState
+        {
+            public WaitForSecondsHandle handle;
+            public override void Reset() => handle = null;
+        }
+
+        private static readonly Action<CommandExecution> ON_WAIT_END = execution => execution.Complete(0);
+
+        public float second;
+
+        public override CommandContextType CommandContextType => CommandContextType.End; // 테스트 전용(값 무관)
+        public override int OutputPortCount => 1;
+        public override CommandContextState CreateState() => new State();
+        public override void OnEnter(CommandExecution execution) => execution.GetState<State>().handle = CommandSystem.WaitForSeconds(second, ON_WAIT_END, execution);
+        public override void OnStop(CommandExecution execution) => execution.GetState<State>().handle.StopOperation();
+    }
+
+    /// <summary>
+    /// 로드된 데이터의 명령을 시험용으로 바꾼다. 시험 전용 명령은 에셋에 저장할 수 없어 Play Mode 에서만 끼워 넣는다.
+    /// 원래 명령을 반환하므로 시험이 끝나면 되돌린다.
+    /// </summary>
+    private static CommandContext SwapContext(int identifier, int nodeIndex, CommandContext context)
+    {
+        var datas = (Dictionary<int, CommandGraphData>)typeof(CommandSystem).GetField("GRAPH_DATAS", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+        var contexts = (CommandContext[])typeof(CommandGraphData).GetField("contexts", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(datas[identifier]);
+        CommandContext original = contexts[nodeIndex];
+        contexts[nodeIndex] = context;
+        return original;
+    }
+
     private static T Set<T>(T target, string field, object value)
     {
         FieldInfo info = null;
@@ -49,7 +82,8 @@ public static class CommandGraphExportSmoke
         return info.GetValue(target);
     }
 
-    private static WaitForSeconds Wait(float second) => Set(new WaitForSeconds(), "second", second);
+    /// <summary>대기 명령 자리. 저장되는 그래프에는 모듈 명령만 쓸 수 있어 값이 바뀌지 않는 SetVariable 을 넣고, Play Mode 에서 SmokeWait 로 바꾼다.</summary>
+    private static SetVariable WaitSlot() => SetInt("count", CommandVariableOperation.Add, 0);
     private static Parallel Par(int count) => Set(new Parallel(), "flowCount", count);
     private static Join JoinOf(CommandJoinMode mode) => Set(new Join(), "mode", mode);
     private static Branch BranchOf(CommandCondition condition) => Set(new Branch(), "condition", condition);
@@ -98,8 +132,8 @@ public static class CommandGraphExportSmoke
     }
 
     /// <summary>
-    /// 검증 대상 그래프: Start → SetVariable(count=7) → SavePoint → Parallel(2) → [Wait → Join] [SetVariable(count+=1) → Join]
-    /// → Join All → Branch(count == 8) → True: End / False: Wait 30(구분용)
+    /// 검증 대상 그래프: Start → SetVariable(count=7) → SavePoint → Parallel(2) → [대기 자리 → Join] [SetVariable(count+=1) → Join]
+    /// → Join All → Branch(count == 8) → True: End / False: 대기 자리(구분용)
     /// </summary>
     private static CommandGraph CreateMainGraph(out Dictionary<string, int> ids)
     {
@@ -115,12 +149,12 @@ public static class CommandGraphExportSmoke
             ["set"] = graph.AddNode(SetInt("count", CommandVariableOperation.Assign, 7), new Vector2(0, 0)),
             ["save"] = graph.AddNode(new SavePoint(), new Vector2(200, 0)),
             ["par"] = graph.AddNode(Par(2), new Vector2(400, 0)),
-            ["wait"] = graph.AddNode(Wait(0.2f), new Vector2(600, -100)),
+            ["wait"] = graph.AddNode(WaitSlot(), new Vector2(600, -100)),
             ["add"] = graph.AddNode(SetInt("count", CommandVariableOperation.Add, 1), new Vector2(600, 100)),
             ["join"] = graph.AddNode(JoinOf(CommandJoinMode.All), new Vector2(800, 0)),
             ["branch"] = graph.AddNode(BranchOf(IntEquals("count", 8)), new Vector2(1000, 0)),
             ["end"] = graph.AddNode(new End(), new Vector2(1200, -100)),
-            ["longWait"] = graph.AddNode(Wait(30.0f), new Vector2(1200, 100)),
+            ["longWait"] = graph.AddNode(WaitSlot(), new Vector2(1200, 100)),
         };
 
         // 릴리즈 형태: 진입 = Start(기본값), Start → set.
@@ -236,7 +270,7 @@ public static class CommandGraphExportSmoke
         Check("E8. 노드 위치 이동 후에도 최신", CommandGraphExporter.IsUpToDate(graph));
 
         // E9. 값 변경 → export 필요 → export 시 버전 증가, GUID 유지
-        Set(graph.FindNodeOrNull(ids["wait"]).Context, "second", 0.25f);
+        Set(graph.FindNodeOrNull(ids["wait"]).Context, "intValue", 5);
         UnityEditor.EditorUtility.SetDirty(graph);
         bool staleDetected = !CommandGraphExporter.IsUpToDate(graph);
         bool buildCheckDetects = CommandGraphBuildCheck.CollectProblems().Any(p => p.Contains(GRAPH_PATH) && p.Contains("export 필요"));
@@ -248,7 +282,7 @@ public static class CommandGraphExportSmoke
 
         // E10. 저장 훅: 자동 export 켜고 값 변경 후 저장 → version 3
         graph.AutoExportOnSave = true;
-        Set(graph.FindNodeOrNull(ids["wait"]).Context, "second", 0.2f);
+        Set(graph.FindNodeOrNull(ids["wait"]).Context, "intValue", 0);
         UnityEditor.EditorUtility.SetDirty(graph);
         AssetDatabase.SaveAssets();
         data = AssetDatabase.LoadAssetAtPath<CommandGraphData>(DATA_PATH);
@@ -271,7 +305,8 @@ public static class CommandGraphExportSmoke
             CommandGraph g = NewGraph(91102);
             int par = g.AddNode(Par(2), Vector2.zero);
             int save = g.AddNode(new SavePoint(), Vector2.zero);
-            int other = g.AddNode(Wait(1), Vector2.zero);
+            g.AddVariable(new CommandGraphVariable("count", CommandVariableType.Int));
+            int other = g.AddNode(WaitSlot(), Vector2.zero);
             int join = g.AddNode(JoinOf(CommandJoinMode.All), Vector2.zero);
             g.EntryNodeId = par;
             g.Connect(par, 0, save); g.Connect(par, 1, other);
@@ -340,7 +375,7 @@ public static class CommandGraphExportSmoke
         }
         {
             CommandGraph g = NewGraph(91110);
-            int a = g.AddNode(Wait(1), Vector2.zero);
+            int a = g.AddNode(new SavePoint(), Vector2.zero);
             int b = g.AddNode(new End(), Vector2.zero);
             int c = g.AddNode(new End(), Vector2.zero);
             g.EntryNodeId = a;
@@ -376,7 +411,7 @@ public static class CommandGraphExportSmoke
         {
             CommandGraph g = NewGraph(91114);
             int end = g.AddNode(new End(), Vector2.zero);
-            int wait = g.AddNode(Wait(1), Vector2.zero);
+            int wait = g.AddNode(new SavePoint(), Vector2.zero);
             g.Connect(CommandGraph.START_NODE_ID, 0, wait);
             g.EntryNodeId = wait;
             g.RemoveNode(wait);
@@ -384,7 +419,7 @@ public static class CommandGraphExportSmoke
         }
         {
             CommandGraph g = NewGraph(91115);
-            int wait = g.AddNode(Wait(1), Vector2.zero);
+            int wait = g.AddNode(new SavePoint(), Vector2.zero);
             g.Connect(CommandGraph.START_NODE_ID, 0, wait);
             ((List<CommandGraphEdge>)Get(g, "edges")).Add(new CommandGraphEdge(wait, 0, CommandGraph.START_NODE_ID));
             var r = CommandGraphValidator.Validate(g);
@@ -437,6 +472,10 @@ public static class CommandGraphExportSmoke
         var store = (JsonFileCommandProgressStore)CommandSystem.ProgressStore;
         CommandSystem.ResetProgress(ID);
 
+        // 노드 인덱스: Start 0, set 1, save 2, par 3, wait 4, add 5, join 6, branch 7, end 8, longWait 9
+        CommandContext waitSlot = SwapContext(ID, 4, new SmokeWait { second = 0.2f });
+        CommandContext longWaitSlot = SwapContext(ID, 9, new SmokeWait { second = 30.0f });
+
         int baseRunners = CommandSystem.ActiveRunnerCount;
         bool started = CommandSystem.CreateNewCommandBehaviour(ID);
         bool saved = store.TryLoad(ID, out CommandProgressRecord record);
@@ -449,6 +488,9 @@ public static class CommandGraphExportSmoke
         Check("P2. Parallel/Join All 후 Branch(count == 8) True 로 완료, 완료 시 진행 기록 삭제",
             CommandSystem.ActiveRunnerCount == baseRunners && !File.Exists(store.GetFilePath(ID)),
             $"runners {CommandSystem.ActiveRunnerCount}");
+
+        SwapContext(ID, 4, waitSlot);
+        SwapContext(ID, 9, longWaitSlot);
 
         return End();
     }
