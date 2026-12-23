@@ -96,6 +96,25 @@ public sealed class CommandGraphRunner
         return activeFlows[flowIndex].CurrentIndex;
     }
 
+    /// <summary>활성 흐름이 머물러 있는 노드 중 하나라도 뒤로가기 입력을 막는지.</summary>
+    internal bool IsBackInputBlocked
+    {
+        get
+        {
+            int loopCount = activeFlows.Count;
+            for (int i = 0; i < loopCount; i++)
+            {
+                // 정지 처리 중에는 이미 노드를 떠난 흐름이 목록에 남아 있을 수 있다.
+                int nodeIndex = activeFlows[i].CurrentIndex;
+                if (nodeIndex != CommandGraphData.NO_TARGET && data.GetContext(nodeIndex).BlockBackInput)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     /// <summary>
     /// 실행을 시작한다.
     /// </summary>
@@ -251,12 +270,6 @@ public sealed class CommandGraphRunner
         if (execution.IsValid(generation))
         {
             execution.ClearResumeEntry();
-
-            if (context.HasContextFlag(CommandContextFlag.MoveNextImmediate))
-            {
-                // 명령이 이미 Complete 를 요청했다면 중복 요청으로 무시된다.
-                execution.Complete(0);
-            }
         }
     }
 

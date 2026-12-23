@@ -413,6 +413,38 @@ public static class CommandGraphSmoke
             Check("10. 진입 상한 초과 시 Assert 후 중단·정리", asserted && CommandSystem.ActiveRunnerCount == baseRunners, $"entries: {LOG.Count}, runners: {CommandSystem.ActiveRunnerCount}");
         }
 
+        // 10-1. 뒤로가기 차단: 머물러 있는 노드의 값만 반영한다
+        {
+            G g = new G();
+            WaitForSeconds block = Set(Wait(0.3f), "blockBackInput", true);
+            g.Chain(g.Add(block), g.Add(Wait(0.3f)));
+            Register(g.Build(90016, CommandProgressPolicy.AlwaysFromStart));
+
+            bool before = CommandSystem.IsBackInputBlocked;
+            CommandSystem.CreateNewCommandBehaviour(90016);
+            bool onBlockNode = CommandSystem.IsBackInputBlocked;
+            CommandGraphRunner runner = CommandSystem.ActiveRunners[CommandSystem.ActiveRunnerCount - 1];
+            await WaitUntil(() => runner.ActiveFlowCount > 0 && runner.GetActiveFlowNodeIndex(0) == 1, 2.0f);
+            bool onNextNode = CommandSystem.IsBackInputBlocked;
+            await WaitUntil(() => CommandSystem.ActiveRunnerCount == baseRunners, 2.0f);
+            Check("10-1. 뒤로가기 차단: 켠 노드에서만 true, 다음 노드·완료 후 false",
+                !before && onBlockNode && !onNextNode && !CommandSystem.IsBackInputBlocked, $"{before}/{onBlockNode}/{onNextNode}/{CommandSystem.IsBackInputBlocked}");
+        }
+
+        // 10-2. 뒤로가기 차단: 병렬 흐름 중 하나만 켜도 true, 씬을 나가면 false
+        {
+            G g = new G();
+            int par = g.Add(Par(2));
+            g.Link(par, 0, g.Add(Wait(30.0f)));
+            g.Link(par, 1, g.Add(Set(Wait(30.0f), "blockBackInput", true)));
+            Register(g.Build(90017, CommandProgressPolicy.AlwaysFromStart));
+
+            CommandSystem.CreateNewCommandBehaviour(90017);
+            bool inParallel = CommandSystem.IsBackInputBlocked;
+            SimulateSceneRestart();
+            Check("10-2. 뒤로가기 차단: 병렬 중 하나만 켜도 true, 씬을 나가면 false", inParallel && !CommandSystem.IsBackInputBlocked, $"{inParallel}/{CommandSystem.IsBackInputBlocked}");
+        }
+
         // 11. 일시정지: GameTime, 중복 카운트, 직전 속도 복원
         {
             GameTime.SetGameSpeed(0.5f);

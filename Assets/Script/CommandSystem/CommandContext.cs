@@ -9,9 +9,16 @@ using UnityEngine;
 [Serializable]
 public abstract class CommandContext
 {
-    [SerializeField] private CommandContextFlag contextFlag;
+    [SerializeField, Tooltip("이 노드가 실행되는 동안 안드로이드 뒤로가기 버튼과 Esc 로 하는 동작을 막는다.")]
+    private bool blockBackInput;
 
     public abstract CommandContextType CommandContextType { get; }
+
+    /// <summary>
+    /// 이 노드가 실행되는 동안 뒤로가기 입력(안드로이드 뒤로가기 버튼, Esc)을 막을지.
+    /// 입력을 처리하는 쪽은 <see cref="CommandSystem.IsBackInputBlocked"/> 로 확인한다.
+    /// </summary>
+    public bool BlockBackInput => blockBackInput;
 
     /// <summary>흐름 출력 포트 개수. 에디터 포트 생성과 export 시 인접 배열 크기 계산에 쓴다.</summary>
     public abstract int OutputPortCount { get; }
@@ -45,10 +52,5 @@ public abstract class CommandContext
     /// <summary>runner 정지, Join Any 에 의한 형제 흐름 정지 등으로 중단될 때 호출된다.</summary>
     public virtual void OnStop(CommandExecution execution)
     {
-    }
-
-    public bool HasContextFlag(CommandContextFlag flag)
-    {
-        return (contextFlag & flag) == flag;
     }
 }

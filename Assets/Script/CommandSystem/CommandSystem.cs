@@ -69,6 +69,27 @@ public static partial class CommandSystem
     /// <summary>실행 중인 runner(읽기 전용). 에디터 디버그 표시(그래프 창의 실행 중 노드 하이라이트)가 조회한다.</summary>
     public static IReadOnlyList<CommandGraphRunner> ActiveRunners => ACTIVE_RUNNERS;
 
+    /// <summary>
+    /// 실행 중인 노드 중 하나라도 뒤로가기 입력(안드로이드 뒤로가기 버튼, Esc)을 막고 있는지.
+    /// 이 시스템은 입력을 읽지 않는다. 뒤로가기를 처리하는 쪽(씬 등)이 처리하기 전에 확인한다.
+    /// 부를 때마다 실행 중인 노드를 순회하므로 매 프레임이 아니라 입력이 들어왔을 때 확인한다.
+    /// </summary>
+    public static bool IsBackInputBlocked
+    {
+        get
+        {
+            int loopCount = ACTIVE_RUNNERS.Count;
+            for (int i = 0; i < loopCount; i++)
+            {
+                if (ACTIVE_RUNNERS[i].IsBackInputBlocked)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     public static ICommandProgressStore ProgressStore => progressStore;
 
     #region 씬 연결
