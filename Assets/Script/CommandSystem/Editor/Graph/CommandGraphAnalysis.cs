@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UnityEngine.Pool;
 
 /// <summary>
 /// 그래프 구조 분석 결과. 검증기와 Exporter 가 공유한다.
@@ -199,23 +200,27 @@ public sealed class CommandGraphAnalysis
 
         pairStates[parallelIndex] = PairState.InProgress;
 
-        HashSet<int> allJoins = new HashSet<int>();
+        HashSet<int> allJoins = HashSetPool<int>.Get();
         int connectedBranchCount = 0;
         bool anyBranchMayEnd = false;
         int[] ports = outputs[parallelIndex];
 
-        for (int p = 0; p < ports.Length; p++)
+        using (HashSetPool<int>.Get(out HashSet<int> branchJoins))
         {
-            if (ports[p] == CommandGraphData.NO_TARGET)
+            for (int p = 0; p < ports.Length; p++)
             {
-                continue;
-            }
+                if (ports[p] == CommandGraphData.NO_TARGET)
+                {
+                    continue;
+                }
 
-            connectedBranchCount++;
-            HashSet<int> branchJoins = new HashSet<int>();
-            bool mayEnd = ScanBranch(parallelIndex, ports[p], branchJoins);
-            anyBranchMayEnd |= mayEnd || branchJoins.Count == 0;
-            allJoins.UnionWith(branchJoins);
+                connectedBranchCount++;
+                bool mayEnd = ScanBranch(parallelIndex, ports[p], branchJoins);
+                anyBranchMayEnd |= mayEnd || branchJoins.Count == 0;
+                allJoins.UnionWith(branchJoins);
+
+                branchJoins.Clear();
+            }
         }
 
         int pair = CommandGraphData.NO_TARGET;
@@ -249,6 +254,9 @@ public sealed class CommandGraphAnalysis
 
         parallelPairs[parallelIndex] = pair;
         pairStates[parallelIndex] = PairState.Computed;
+
+        HashSetPool<int>.Release(allJoins);
+
         return pair;
     }
 
@@ -259,7 +267,8 @@ public sealed class CommandGraphAnalysis
     private bool ScanBranch(int parallelIndex, int start, HashSet<int> joins)
     {
         bool mayEnd = false;
-        HashSet<int> visited = new HashSet<int>();
+        
+        HashSet<int> visited = HashSetPool<int>.Get();
         Stack<int> stack = new Stack<int>(8);
         stack.Push(start);
 
@@ -319,6 +328,8 @@ public sealed class CommandGraphAnalysis
 
             PushOutputs(node, stack, ref mayEnd);
         }
+
+        HashSetPool<int>.Release(visited);
 
         return mayEnd;
     }
