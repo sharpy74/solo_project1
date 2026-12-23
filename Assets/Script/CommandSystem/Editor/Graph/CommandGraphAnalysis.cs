@@ -67,11 +67,11 @@ public sealed class CommandGraphAnalysis
     private readonly List<CommandGraphIssue> issues;
     private readonly PairState[] pairStates;
 
-    /// <summary>
-    /// 짝 없는 중첩 Parallel 로서 지금 분기를 탐색 중인지. ScanBranch 의 재귀가 순환에서 끝나지 않는 것을 막는다.
-    /// 짝 계산 상태와 관계없이 켜질 수 있어 <see cref="PairState"/> 와 따로 둔다.
-    /// </summary>
-    private readonly bool[] nestedScanning;
+    /// <summary>Parallel 의 분기가 Join 에 닿는지. <see cref="InferPair"/> 가 끝난(Computed) Parallel 만 유효하다.</summary>
+    private readonly bool[] reachesJoin;
+
+    /// <summary>순환 오류를 이미 추가한 Parallel 인지. 같은 순환에 여러 경로로 도착해도 오류는 한 번만 남긴다.</summary>
+    private readonly bool[] cycleReported;
 
     public CommandGraphAnalysis(CommandGraph graph, List<CommandGraphIssue> issues)
     {
@@ -143,7 +143,8 @@ public sealed class CommandGraphAnalysis
         inParallelRegion = new bool[nodeCount];
 
         pairStates = new PairState[nodeCount];
-        nestedScanning = new bool[nodeCount];
+        reachesJoin = new bool[nodeCount];
+        cycleReported = new bool[nodeCount];
 
         for (int i = 0; i < nodeCount; i++)
         {
@@ -201,7 +202,11 @@ public sealed class CommandGraphAnalysis
         if (pairStates[parallelIndex] == PairState.InProgress)
         {
             // 병렬 구간 안에서 자기 자신(또는 바깥 Parallel)으로 되돌아오는 순환
-            issues.Add(CommandGraphIssue.Error(NodeId(parallelIndex), "Parallel 구간 안에서 같은 Parallel 로 되돌아오는 순환이 있습니다."));
+            if (!cycleReported[parallelIndex])
+            {
+                cycleReported[parallelIndex] = true;
+                issues.Add(CommandGraphIssue.Error(NodeId(parallelIndex), "Parallel 구간 안에서 같은 Parallel 로 되돌아오는 순환이 있습니다."));
+            }
             return CommandGraphData.NO_TARGET;
         }
 
@@ -229,6 +234,8 @@ public sealed class CommandGraphAnalysis
                 branchJoins.Clear();
             }
         }
+
+        reachesJoin[parallelIndex] = allJoins.Count > 0;
 
         int pair = CommandGraphData.NO_TARGET;
         if (allJoins.Count == 1)
@@ -305,30 +312,11 @@ public sealed class CommandGraphAnalysis
                     inParallelRegion[nestedPair] = true;
                     PushOutputs(nestedPair, stack, ref mayEnd);
                 }
-                else if (nestedScanning[node])
-                {
-                    // 바깥 호출이 이 Parallel 의 분기를 이미 탐색 중이다(순환). 다시 들어가면 재귀가 끝나지 않는다.
-                    // 순환 오류는 InferPair 가 추가한다.
-                    mayEnd = true;
-                }
                 else
                 {
-                    nestedScanning[node] = true;
-
                     // 짝 없는 중첩 Parallel 의 흐름이 바깥 Join 에 도착하면 런타임 fork 짝이 맞지 않는다.
-                    HashSet<int> nestedJoins = new HashSet<int>();
-                    int[] nestedPorts = outputs[node];
-                    for (int p = 0; p < nestedPorts.Length; p++)
-                    {
-                        if (nestedPorts[p] != CommandGraphData.NO_TARGET)
-                        {
-                            ScanBranch(node, nestedPorts[p], nestedJoins);
-                        }
-                    }
-
-                    nestedScanning[node] = false;
-
-                    if (nestedJoins.Count > 0)
+                    // Computed 가 아니면 아직 분기를 탐색 중인 Parallel 로 되돌아온 순환이고, 그 오류는 InferPair 가 추가한다.
+                    if (pairStates[node] == PairState.Computed && reachesJoin[node])
                     {
                         issues.Add(CommandGraphIssue.Error(NodeId(node), "짝 Join 이 없는 중첩 Parallel 의 흐름이 바깥 구간의 Join 에 도착합니다."));
                     }
