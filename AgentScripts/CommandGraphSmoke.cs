@@ -1,7 +1,7 @@
 // CommandGraph 런타임 스모크 테스트 (설계 문서 12장).
 // Play Mode 에서 Battle 씬이 시작된 뒤 실행한다:
 //   unity command script run --file AgentScripts/CommandGraphSmoke.cs --entry CommandGraphSmoke.Run --timeout 120
-// 의도적으로 Assert / 에러 / 경고 로그를 발생시키는 항목이 있다(JSON 파손, exportVersion 불일치).
+// 의도적으로 Assert / 에러 / 경고 로그를 발생시키는 항목이 있다(JSON 파손, 내용 해시 불일치).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -458,7 +458,7 @@ public static class CommandGraphSmoke
             Check("5-4. 미연결 Start 는 즉시 완료", begun && CommandSystem.ActiveRunnerCount == baseRunners);
         }
 
-        // 6. SavePoint / ResumeFromSavePoint / ResetProgress / exportVersion / JSON 파손
+        // 6. SavePoint / ResumeFromSavePoint / ResetProgress / 내용 해시 / JSON 파손
         {
             const int ID = 90010;
             G g = new G();
@@ -492,9 +492,23 @@ public static class CommandGraphSmoke
 
             Reset();
             SimulateSceneRestart();
+            Set(data, "sourceHash", "changed");
+            CommandSystem.CreateNewCommandBehaviour(ID);
+            Check("6d. 버전이 같아도 내용 해시가 다르면 경고 후 처음부터 (BUG-13)", Logs() == "begin,after:1" && CAPTURED.Any(m => m.StartsWith("Warning") && m.Contains("export")), $"{Logs()} / {string.Join(" / ", CAPTURED)}");
+
+            Reset();
+            SimulateSceneRestart();
             Set(data, "exportVersion", 2);
             CommandSystem.CreateNewCommandBehaviour(ID);
-            Check("6d. exportVersion 불일치 → 경고 후 처음부터", Logs() == "begin,after:1" && CAPTURED.Any(m => m.StartsWith("Warning") && m.Contains("export")), $"{Logs()} / {string.Join(" / ", CAPTURED)}");
+            Check("6d-1. 버전이 달라도 내용 해시가 같으면 이어서", Logs() == "after:1" && !CAPTURED.Any(m => m.Contains("export")), $"{Logs()} / {string.Join(" / ", CAPTURED)}");
+
+            Reset();
+            SimulateSceneRestart();
+            string oldJson = File.ReadAllText(path);
+            File.WriteAllText(path, System.Text.RegularExpressions.Regex.Replace(oldJson, "\"sourceHash\"\\s*:\\s*\"changed\"", "\"exportVersion\":2"));
+            bool isReplaced = File.ReadAllText(path) != oldJson;
+            CommandSystem.CreateNewCommandBehaviour(ID);
+            Check("6d-2. 해시가 없는 옛 저장 기록 → 경고 후 처음부터", isReplaced && Logs() == "begin,after:1" && CAPTURED.Any(m => m.StartsWith("Warning") && m.Contains("export")), $"{Logs()} / {string.Join(" / ", CAPTURED)}");
 
             Reset();
             SimulateSceneRestart();

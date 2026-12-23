@@ -10,8 +10,8 @@ public sealed class CommandProgressRecord
 
     public int identifier;
 
-    /// <summary>저장 당시 데이터의 exportVersion. 다르면 savePointIndex 가 무효일 수 있다.</summary>
-    public int exportVersion;
+    /// <summary>저장 당시 데이터의 내용 해시(sourceHash). 다르면 savePointIndex 가 무효일 수 있다.</summary>
+    public string sourceHash;
 
     /// <summary>마지막으로 도달한 SavePoint 노드 인덱스. 없으면 <see cref="NO_SAVE_POINT"/>.</summary>
     public int savePointIndex = NO_SAVE_POINT;

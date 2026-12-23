@@ -767,6 +767,18 @@ public static class CommandGraphExportSmoke
         Check("D9. 에디터 밖에서 지우면 데이터가 남고 빌드 검사가 알림", cleanBefore && HasData(P("Keep_Data")) && problems.Count == 1 && problems[0].Contains(P("Keep_Data")), string.Join(" / ", problems));
         AssetDatabase.DeleteAsset(P("Keep_Data"));
 
+        // 데이터만 지우고 다시 export (BUG-13)
+        CreateExported(P("Again"), 91209);
+        CommandGraph again = AssetDatabase.LoadAssetAtPath<CommandGraph>(P("Again"));
+        string firstHash = again.ExportTarget.SourceHash;
+        AssetDatabase.DeleteAsset(P("Again_Data"));
+        CommandGraphExporter.Export(again, true, out _);
+        Check("D10. 데이터를 지우고 같은 내용으로 다시 export → 해시 같음", again.ExportTarget.SourceHash == firstHash);
+        AssetDatabase.DeleteAsset(P("Again_Data"));
+        again.AddVariable(new CommandGraphVariable("added", CommandVariableType.Int));
+        CommandGraphExporter.Export(again, true, out _);
+        Check("D11. 데이터를 지우고 다른 내용으로 다시 export → 버전은 1 로 같아도 해시가 다름", again.ExportTarget.ExportVersion == 1 && again.ExportTarget.SourceHash != firstHash);
+
         CreateExported(PLAY_DELETE_GRAPH, 91208);
         return End();
     }

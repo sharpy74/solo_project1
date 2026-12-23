@@ -206,8 +206,8 @@
   - 대기 중인 명령은 `CommandSystem` 의 사전 크기 대기 목록에 등록하고, 통지 시 일괄 진행한다. 씬 종료(Stop) 시 목록을 비운다.
 - `SavePoint` 규칙
   - **`Parallel` ~ `Join` 사이(병렬 구간)에는 둘 수 없다.** 복수 흐름 상태 복원을 피하기 위해 검증기에서 오류로 처리한다.
-  - 저장 내용: identifier, SavePoint 노드 인덱스, `exportVersion`.
-  - 데이터가 다시 export 되어 `exportVersion` 이 다르면 저장된 인덱스가 무효일 수 있다. 이때는 처음부터 시작하고 경고를 남긴다. 런타임 실패 가능 데이터이므로 명시적으로 처리한다.
+  - 저장 내용: identifier, SavePoint 노드 인덱스, 데이터의 내용 해시(`sourceHash`).
+  - 데이터의 내용이 바뀌어 `sourceHash` 가 다르면 저장된 인덱스가 무효일 수 있다. 이때는 처음부터 시작하고 경고를 남긴다. 런타임 실패 가능 데이터이므로 명시적으로 처리한다. `exportVersion` 은 데이터를 지우고 다시 만들면 1 부터 다시 세므로 비교에 쓰지 않는다(BUG-13).
   - 재개 시 `SavePoint` 노드부터 시작한다. 노드에 `waitSceneOnResume`(기본 true) 옵션을 둔다. 재개 직후 씬 준비 전에 다음 명령이 발동하지 않도록, 켜져 있으면 진행 전에 `WaitEnterScene` 과 같은 대기를 한다.
   - SavePoint 가 하나도 없는 그래프, 또는 아직 SavePoint 에 도달하지 않은 경우에는 처음부터 시작한다.
   - SavePoint 저장 시 그래프 변수 값(5.5)도 함께 저장한다. 재개 시 Branch 판정이 저장 전과 같게 유지되도록 하기 위함이다.
@@ -254,9 +254,9 @@
   - 프로젝트에 세이브 시스템이 아직 없으므로 인터페이스로 분리해, 나중에 세이브 시스템이 생기면 구현체만 교체한다.
   - **초기 구현체 `JsonFileCommandProgressStore`**(9.1 답변 2)
     - 경로: `Application.persistentDataPath/CommandProgress/{identifier}.json`
-    - 형식: `JsonUtility` 로 직렬화하는 `CommandProgressRecord`(`identifier`, `exportVersion`, `savePointIndex`, `isCompleted`, 그래프 변수 값 배열 — 5.5)
+    - 형식: `JsonUtility` 로 직렬화하는 `CommandProgressRecord`(`identifier`, `sourceHash`, `savePointIndex`, `isCompleted`, 그래프 변수 값 배열 — 5.5)
     - 쓰기: 임시 파일에 먼저 쓴 뒤 교체한다. 쓰는 도중 종료되어도 파일이 깨지지 않게 하기 위함이다.
-    - 실패 처리: 파일 없음, 읽기/쓰기 실패, JSON 파손, `exportVersion` 불일치는 모두 **명시적으로 처리**한다. 에러/경고 로그를 남기고 "저장 없음"으로 간주해 처음부터 시작한다.
+    - 실패 처리: 파일 없음, 읽기/쓰기 실패, JSON 파손, `sourceHash` 불일치는 모두 **명시적으로 처리**한다. 에러/경고 로그를 남기고 "저장 없음"으로 간주해 처음부터 시작한다.
     - I/O 예외를 잡으려면 try/catch 가 필요하다. CLAUDE.md 의 예외 규칙(파일 I/O 는 명시 처리) 해석에 따라 **이 클래스 내부의 파일 I/O 호출에 한해** 사용한다(13.2 참고).
 
 ### 6.1 진행 정책 (9장 답변 b, 9.1 답변 3 반영)
@@ -359,7 +359,7 @@
 | Assembly-CSharp 은 테스트 asmdef 에서 참조 불가 | 자동 테스트 대신 `script run` 스모크 스크립트로 검증 |
 | 그래프 identifier 중복 | 데이터 로드 시 + 빌드 전 검사에서 검출 |
 | 그래프 수정 후 export 누락 (런타임이 옛 데이터로 동작) | 저장 시 자동 export, 창에 "export 필요" 표시, 빌드 전 해시 비교로 빌드 중단 |
-| 재 export 후 저장된 SavePoint 인덱스 불일치 | `exportVersion` 비교, 다르면 처음부터 + 경고 |
+| 재 export 후 저장된 SavePoint 인덱스 불일치 | `sourceHash`(내용 해시) 비교, 다르면 처음부터 + 경고 |
 | 재개 직후 로딩 중 명령 발동 | `SavePoint.waitSceneOnResume` |
 | 커맨드 일시정지가 다른 코드의 `SetGameSpeed` 에 덮어쓰임 | 보고 사항(6.2). `TimeManager` 일시정지 스택은 별도 작업 |
 | `Join Any` 가 무관한 병렬 흐름까지 정지 | fork id 로 형제 흐름만 정지 |
@@ -582,7 +582,7 @@
     - `ResumeFromSavePoint` 그래프: SavePoint 도달 → 정지 → 재실행 시 저장 위치부터 시작하는지, 변수 값이 복원되는지 확인한다.
     - `ResetProgress` 호출 후에는 처음부터 시작하는지 확인한다.
     - `AlwaysFromStart` 그래프는 저장 파일이 생기지 않는지 확인한다.
-  - 진행 저장소: JSON 파일을 일부러 깨뜨리거나 `exportVersion` 을 바꾸면 경고 후 처음부터 시작하는지 확인한다(파일은 `persistentDataPath/CommandProgress/`).
+  - 진행 저장소: JSON 파일을 일부러 깨뜨리거나 `sourceHash` 를 바꾸면 경고 후 처음부터 시작하는지 확인한다(파일은 `persistentDataPath/CommandProgress/`).
   - Branch: `ConstantCondition` true/false 양쪽과 `SetVariable` → `VariableCondition` 판정을 확인한다.
   - `WaitEnterScene`: 씬 로드 중에는 대기하고, `SceneInstance.OnStart` 이후 진행하는지 로그로 확인한다.
 - 에디터

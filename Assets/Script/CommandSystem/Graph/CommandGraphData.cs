@@ -47,6 +47,8 @@ public sealed class CommandGraphData : ScriptableObject
 
     [SerializeField] private string sourceGraphGuid;
     [SerializeField] private string sourceHash;
+
+    /// <summary>에디터 표시용. 데이터를 지우고 다시 만들면 1 부터 다시 세므로 내용 비교에는 sourceHash 를 쓴다.</summary>
     [SerializeField] private int exportVersion;
 
     public int Identifier => identifier;

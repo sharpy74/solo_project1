@@ -311,7 +311,7 @@ public static partial class CommandSystem
         CommandProgressRecord record = new CommandProgressRecord
         {
             identifier = data.Identifier,
-            exportVersion = data.ExportVersion,
+            sourceHash = data.SourceHash,
             savePointIndex = savePointIndex,
             isCompleted = false,
         };
@@ -386,9 +386,10 @@ public static partial class CommandSystem
             return null;
         }
 
-        if (record.exportVersion != data.ExportVersion)
+        // exportVersion 은 데이터를 지우고 다시 만들면 1 부터 다시 세므로 내용 해시로 비교한다.
+        if (record.sourceHash != data.SourceHash)
         {
-            Debug.LogWarning($"[CommandSystem] 데이터가 다시 export 되어 저장 위치가 무효일 수 있습니다. 처음부터 시작합니다. identifier: {data.Identifier}, 저장: {record.exportVersion}, 현재: {data.ExportVersion}");
+            Debug.LogWarning($"[CommandSystem] 저장한 뒤 다시 export 되어 데이터 내용이 달라졌습니다. 저장 위치를 쓸 수 없어 처음부터 시작합니다. identifier: {data.Identifier}");
             return null;
         }
 
@@ -423,7 +424,7 @@ public static partial class CommandSystem
                 progressStore.Save(new CommandProgressRecord
                 {
                     identifier = data.Identifier,
-                    exportVersion = data.ExportVersion,
+                    sourceHash = data.SourceHash,
                     savePointIndex = CommandProgressRecord.NO_SAVE_POINT,
                     isCompleted = true,
                 });
