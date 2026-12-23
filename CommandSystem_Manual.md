@@ -119,7 +119,7 @@ public enum CommandResetFlag
 | 2 | `CommandSystem.SetHost(...)` | 게임 시작 때 한 번. 일시정지나 `Reset Flag` 를 쓸 때만 필요하다(13.5) | 게임마다 다른 처리 등록 |
 | 3 | `CommandSystem.SetProgressStore(...)` | 게임 시작 때 한 번. 진행을 JSON 파일이 아닌 곳에 저장할 때만 필요하다(13.6) | 진행 저장소 변경 |
 | 4 | `CommandSystem.OnEnterScene(this)` | 씬에 들어갈 때마다. 씬이 끝날 때까지 살아 있는 `MonoBehaviour` 를 넘긴다 | 시간 대기에 쓸 코루틴 객체 지정. 처음 부를 때 데이터 로드 시작 |
-| 5 | `CommandSystem.NotifySceneStarted()` | 씬 준비가 끝났을 때 | 씬 준비를 기다리던 흐름 진행 |
+| 5 | `CommandSystem.NotifySceneStarted()` | 씬 준비가 끝났을 때 한 번. 6을 부른 뒤에는 부르지 않는다(Assert) | 씬 준비를 기다리던 흐름 진행 |
 | 6 | `CommandSystem.OnExitScene()` | 씬을 나가기 **직전**. 4에서 넘긴 객체가 파괴되기 전에 불러야 한다 | 실행 중인 그래프 전부 정지·정리 |
 
 이 저장소의 연결 위치는 부록 B.1 에 있다.

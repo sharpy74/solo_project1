@@ -797,10 +797,11 @@ public static class CommandGraphSmoke
             CommandSystem.OnExitScene();
             bool started = CommandSystem.CreateNewCommandBehaviour(90027);
             bool isLogged = CAPTURED.Any(m => m.StartsWith("Error") && m.Contains("씬을 나온 뒤"));
+            Check("17-1. 씬을 나온 뒤에는 시작을 거절", !started && isLogged && Logs() == "", $"{started} {isLogged} '{Logs()}' / {string.Join(" / ", CAPTURED)}");
+
+            Reset();
             CommandSystem.NotifySceneStarted();
-            bool startedAfterNotify = CommandSystem.CreateNewCommandBehaviour(90027);
-            Check("17-1. 씬을 나온 뒤에는 시작을 거절하고, 이전 씬의 늦은 시작 통지도 무시", !started && isLogged && !CommandSystem.IsSceneStarted && !startedAfterNotify && Logs() == "" && !CAPTURED.Any(m => m.StartsWith("Assert")),
-                $"{started} {isLogged} {startedAfterNotify} '{Logs()}' / {string.Join(" / ", CAPTURED)}");
+            Check("17-1b. 씬을 나온 뒤의 시작 통지는 Assert 로 알림", CAPTURED.Count == 1 && CAPTURED[0].StartsWith("Assert") && CAPTURED[0].Contains("Exited"), string.Join(" / ", CAPTURED));
 
             Reset();
             SimulateEnterScene(false);

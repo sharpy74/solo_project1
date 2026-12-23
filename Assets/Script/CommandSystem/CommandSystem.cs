@@ -152,13 +152,7 @@ public static partial class CommandSystem
     /// <summary>SceneInstance.OnStart 가 끝난 뒤 호출한다. RegisterSceneStartWaiter 로 대기 중인 흐름을 일괄 진행한다.</summary>
     public static void NotifySceneStarted()
     {
-        // OnStart 안에서 씬을 옮기면, 씬을 나온 뒤에 이전 씬의 통지가 온다.
-        if (sceneState == SceneState.Exited)
-        {
-            return;
-        }
-
-        Debug.Assert(sceneState == SceneState.Preparing, "OnEnterScene 을 부른 뒤 한 번만 호출해야 합니다.");
+        Debug.Assert(sceneState == SceneState.Preparing, $"OnEnterScene 을 부른 뒤 한 번만 호출해야 하며, 씬을 나온 뒤에는 호출하면 안 됩니다. 현재 상태: {sceneState}");
 
         // 대기 목록 순회 중 새로 진입한 대기 명령이 즉시 진행되도록 먼저 상태를 바꾼다.
         sceneState = SceneState.Started;
