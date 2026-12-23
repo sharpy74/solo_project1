@@ -265,6 +265,7 @@ public sealed class CommandGraphRunner
         execution.BeginNode(nodeIndex, RentState(context));
         int generation = execution.Generation;
 
+        Debug.Log($"OnEnter {context.CommandContextType}, {nodeIndex}", data);
         context.OnEnter(execution);
 
         if (execution.IsValid(generation))
@@ -436,6 +437,7 @@ public sealed class CommandGraphRunner
     private void ExitNode(CommandExecution execution)
     {
         CommandContext context = data.GetContext(execution.CurrentIndex);
+        Debug.Log($"OnExit {context.CommandContextType}, {execution.CurrentIndex}", data);
         context.OnExit(execution);
         ReturnState(context, execution.DetachState());
     }
@@ -449,6 +451,7 @@ public sealed class CommandGraphRunner
         }
 
         CommandContext context = data.GetContext(execution.CurrentIndex);
+        Debug.Log($"OnStop {context.CommandContextType}, {execution.CurrentIndex}", data);
         context.OnStop(execution);
         ReturnState(context, execution.DetachState());
     }
