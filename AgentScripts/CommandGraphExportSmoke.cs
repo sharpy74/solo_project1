@@ -666,4 +666,137 @@ public static class CommandGraphExportSmoke
 
         return $"정리 완료. Addressables 항목: {(entryRemaining ? "수동 제거함" : "자동 제거됨")}, 그룹: {groupState}, 라벨: {(isLabelUsed ? "유지" : "제거")}";
     }
+
+    // ---------- 그래프 삭제 (BUG-07) ----------
+
+    private const string DELETE_FOLDER = FOLDER + "/Delete";
+    private const string PLAY_DELETE_GRAPH = DELETE_FOLDER + "/PlayDelete.asset";
+    private const string PLAY_DELETE_DATA = DELETE_FOLDER + "/PlayDelete_Data.asset";
+    private const string GROUP_FILE = "Assets/AddressableAssetsData/AssetGroups/CommandData.asset";
+
+    /// <summary>삭제 훅이 예약한 처리가 끝날 때까지 기다린다.</summary>
+    private static async Task WaitDelayCall()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            var source = new TaskCompletionSource<bool>();
+            EditorApplication.delayCall += () => source.SetResult(true);
+            await source.Task;
+        }
+    }
+
+    private static string CreateExported(string path, int identifier)
+    {
+        CommandGraph graph = NewGraph(identifier);
+        graph.AutoExportOnSave = false;
+        graph.Connect(CommandGraph.START_NODE_ID, 0, graph.AddNode(new End(), Vector2.zero));
+        AssetDatabase.CreateAsset(graph, path);
+        CommandGraphExporter.Export(graph, true, out _);
+        return AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(graph.ExportTarget));
+    }
+
+    private static bool HasData(string path) => AssetDatabase.LoadAssetAtPath<CommandGraphData>(path) != null && File.Exists(path);
+    private static bool IsRegisteredOnDisk(string guid) => File.ReadAllText(GROUP_FILE).Contains(guid);
+
+    /// <summary>Edit Mode. 끝나면 RunDeletePlay 가 쓸 PlayDelete 그래프만 남긴다. RunDeleteCleanup 으로 정리한다.</summary>
+    public static async Task<string> RunDelete()
+    {
+        Begin();
+        if (Application.isPlaying) return "Edit Mode 에서 실행해야 합니다.";
+        if (AssetDatabase.IsValidFolder(DELETE_FOLDER)) return "이전 시험의 폴더가 남아 있습니다. RunDeleteCleanup 을 먼저 실행하세요.";
+
+        if (!AssetDatabase.IsValidFolder(FOLDER)) AssetDatabase.CreateFolder("Assets/ScriptableObects/CommandSystem", "_Smoke");
+        AssetDatabase.CreateFolder(FOLDER, "Delete");
+        string P(string name) => $"{DELETE_FOLDER}/{name}.asset";
+
+        // 이름 변경 + 옛 이름의 새 그래프
+        string dataGuid = CreateExported(P("Tuto"), 91201);
+        bool registeredBefore = IsRegisteredOnDisk(dataGuid);
+        AssetDatabase.RenameAsset(P("Tuto"), "Tuto2");
+        await WaitDelayCall();
+        Check("D1. 이름만 바꾸면 데이터 유지", registeredBefore && HasData(P("Tuto_Data")));
+
+        AssetDatabase.CreateAsset(NewGraph(91202), P("Tuto"));
+        AssetDatabase.DeleteAsset(P("Tuto"));
+        await WaitDelayCall();
+        Check("D2. 옛 이름의 새 그래프를 지워도 다른 그래프의 데이터 유지", HasData(P("Tuto_Data")) && IsRegisteredOnDisk(dataGuid));
+
+        AssetDatabase.CopyAsset(P("Tuto2"), P("Copy"));
+        bool copyPointsOriginal = AssetDatabase.LoadAssetAtPath<CommandGraph>(P("Copy")).ExportTarget == AssetDatabase.LoadAssetAtPath<CommandGraphData>(P("Tuto_Data"));
+        AssetDatabase.DeleteAsset(P("Copy"));
+        await WaitDelayCall();
+        Check("D3. 복제본을 지워도 원본의 데이터 유지", copyPointsOriginal && HasData(P("Tuto_Data")) && IsRegisteredOnDisk(dataGuid));
+
+        typeof(CommandGraphDeleteHook).GetMethod("OnWillDeleteAsset", BindingFlags.Static | BindingFlags.NonPublic)
+            .Invoke(null, new object[] { P("Tuto2"), RemoveAssetOptions.MoveAssetToTrash });
+        await WaitDelayCall();
+        Check("D4. 삭제가 이루어지지 않으면 데이터 유지", HasData(P("Tuto_Data")));
+
+        AssetDatabase.MoveAssetToTrash(P("Tuto2"));
+        await WaitDelayCall();
+        Check("D5. 이름을 바꾼 그래프를 지우면 옛 이름의 데이터도 지우고 등록 해제를 디스크에 저장", !File.Exists(P("Tuto_Data")) && !IsRegisteredOnDisk(dataGuid),
+            $"file {File.Exists(P("Tuto_Data"))}, registered {IsRegisteredOnDisk(dataGuid)}");
+
+        // 여러 개 동시 삭제
+        string guidA = CreateExported(P("MultiA"), 91203);
+        string guidB = CreateExported(P("MultiB"), 91204);
+        string guidKeep = CreateExported(P("Keep"), 91205);
+        AssetDatabase.MoveAssetsToTrash(new[] { P("MultiA"), P("MultiB") }, new List<string>());
+        await WaitDelayCall();
+        Check("D6. 여러 그래프를 함께 지우면 각자의 데이터만 지움",
+            !File.Exists(P("MultiA_Data")) && !File.Exists(P("MultiB_Data")) && !IsRegisteredOnDisk(guidA) && !IsRegisteredOnDisk(guidB) && HasData(P("Keep_Data")) && IsRegisteredOnDisk(guidKeep));
+
+        // 폴더 삭제: 안쪽 폴더의 그래프, 데이터는 폴더 밖
+        AssetDatabase.CreateFolder(DELETE_FOLDER, "Outer");
+        AssetDatabase.CreateFolder(DELETE_FOLDER + "/Outer", "Inner");
+        string guidOut = CreateExported(P("Outer/Inner/Moved"), 91206);
+        string guidIn = CreateExported(P("Outer/Inside"), 91207);
+        AssetDatabase.MoveAsset(P("Outer/Inner/Moved_Data"), P("Moved_Data"));
+        AssetDatabase.MoveAssetToTrash(DELETE_FOLDER + "/Outer");
+        await WaitDelayCall();
+        Check("D7. 폴더째 지우면 폴더 밖으로 옮긴 데이터도 지움", !File.Exists(P("Moved_Data")) && !IsRegisteredOnDisk(guidOut));
+        Check("D8. 폴더째 지우면 폴더 안 데이터의 등록 해제도 디스크에 저장", !IsRegisteredOnDisk(guidIn) && HasData(P("Keep_Data")));
+
+        // 에디터 밖에서 삭제 → 빌드 검사가 알림
+        bool cleanBefore = !CommandGraphBuildCheck.CollectProblems().Any(p => p.Contains("원본 그래프가 없는"));
+        File.Delete(P("Keep"));
+        File.Delete(P("Keep") + ".meta");
+        AssetDatabase.Refresh();
+        await WaitDelayCall();
+        List<string> problems = CommandGraphBuildCheck.CollectProblems().Where(p => p.Contains("원본 그래프가 없는")).ToList();
+        Check("D9. 에디터 밖에서 지우면 데이터가 남고 빌드 검사가 알림", cleanBefore && HasData(P("Keep_Data")) && problems.Count == 1 && problems[0].Contains(P("Keep_Data")), string.Join(" / ", problems));
+        AssetDatabase.DeleteAsset(P("Keep_Data"));
+
+        CreateExported(PLAY_DELETE_GRAPH, 91208);
+        return End();
+    }
+
+    /// <summary>Play Mode. RunDelete 다음에 실행한다.</summary>
+    public static async Task<string> RunDeletePlay()
+    {
+        Begin();
+        if (!Application.isPlaying) return "Play Mode 에서 실행해야 합니다.";
+
+        List<string> logs = new List<string>();
+        Application.LogCallback capture = (message, stack, type) => { if (message.Contains("[CommandGraph]")) logs.Add($"{type}: {message}"); };
+        Application.logMessageReceived += capture;
+        AssetDatabase.DeleteAsset(PLAY_DELETE_GRAPH);
+        await WaitDelayCall();
+        Application.logMessageReceived -= capture;
+
+        Check("DP1. Play Mode 중 그래프를 지우면 데이터는 남기고 경고", !File.Exists(PLAY_DELETE_GRAPH) && HasData(PLAY_DELETE_DATA)
+            && logs.Count == 1 && logs[0].StartsWith("Warning") && logs[0].Contains(PLAY_DELETE_DATA), string.Join(" / ", logs));
+        return End();
+    }
+
+    /// <summary>삭제 시험이 만든 폴더만 지운다. 공용 그룹과 라벨은 건드리지 않는다.</summary>
+    public static async Task<string> RunDeleteCleanup()
+    {
+        if (Application.isPlaying) return "Play Mode 를 종료한 뒤 실행하세요.";
+        AssetDatabase.DeleteAsset(DELETE_FOLDER);
+        if (AssetDatabase.IsValidFolder(FOLDER) && Directory.GetFileSystemEntries(FOLDER).Length == 0) AssetDatabase.DeleteAsset(FOLDER);
+        await WaitDelayCall();
+        AssetDatabase.SaveAssetIfDirty(AddressableAssetSettingsDefaultObject.Settings.FindGroup(CommandGraphExporter.GROUP_NAME));
+        return $"정리 완료. 폴더 남음: {AssetDatabase.IsValidFolder(FOLDER)}";
+    }
 }

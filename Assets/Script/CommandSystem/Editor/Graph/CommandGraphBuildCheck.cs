@@ -8,7 +8,7 @@ using UnityEditor.Build.Reporting;
 using UnityEngine;
 
 /// <summary>
-/// 빌드 전 검사. 모든 그래프의 검증 오류, export 누락·불일치(해시 비교), 데이터 identifier 중복, Addressables 라벨 누락을 확인하고
+/// 빌드 전 검사. 모든 그래프의 검증 오류, export 누락·불일치(해시 비교), 원본 그래프가 없는 데이터, 데이터 identifier 중복, Addressables 라벨 누락을 확인하고
 /// 문제가 있으면 빌드를 중단한다(<see cref="BuildFailedException"/> 은 빌드 중단을 위한 Unity 의 공식 경로다).
 /// </summary>
 public sealed class CommandGraphBuildCheck : IPreprocessBuildWithReport
@@ -111,6 +111,11 @@ public sealed class CommandGraphBuildCheck : IPreprocessBuildWithReport
             if (data == null)
             {
                 continue;
+            }
+
+            if (AssetDatabase.LoadAssetAtPath<CommandGraph>(AssetDatabase.GUIDToAssetPath(data.SourceGraphGuid)) == null)
+            {
+                problems.Add($"{path}: 원본 그래프가 없는 데이터입니다. 그래프를 지웠다면 이 데이터도 지우세요.");
             }
 
             if (!identifiers.TryAdd(data.Identifier, path))
