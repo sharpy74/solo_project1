@@ -199,7 +199,7 @@ public enum CommandResetFlag
 
 ### 4.5 게임에서 실행 (프로그래머)
 ```csharp
-// CommandSystem.OnEnterScene 을 부른 뒤라면 어디서든 호출할 수 있다.
+// 씬 안(OnEnterScene 후 ~ OnExitScene 전)이라면 어디서든 호출할 수 있다.
 CommandSystem.CreateNewCommandBehaviour(1001);
 ```
 자세한 호출 규칙은 13장.
@@ -620,13 +620,14 @@ A 씬: 실행 중 → 씬을 나감(그래프 정지, 저장은 남음) → B �
 
 ### 13.1 먼저 할 일
 2.3 의 연결이 되어 있어야 한다. 특히 두 가지를 지킨다.
-- `OnEnterScene` 을 부르기 전에는 그래프를 시작할 수 없다(에러 로그 후 `false`).
+- 그래프는 씬 안(`OnEnterScene` 후 ~ `OnExitScene` 전)에서만 시작할 수 있다. 씬 밖에서 시작하면 에러 로그를 남기고 `false` 를 반환한다. 씬을 옮기는 코드 바로 뒤에서 시작하지 말고, 새 씬의 준비가 끝난 곳에서 시작한다.
+- 시작 요청은 그 씬 안에서만 유효하다. 데이터 로드 중에 요청하고 로드가 끝나기 전에 씬을 나가면, `true` 를 받았더라도 실행되지 않는다.
 - 씬을 나갈 때는 이전 씬이 파괴되기 **전에** `OnExitScene` 을 부른다. 부르지 않으면 이전 씬의 그래프가 남는다.
 
 ### 13.2 주요 API
 | API | 설명 |
 |---|---|
-| `bool CreateNewCommandBehaviour(int identifier)` | 그래프를 시작한다. 시작 위치는 진행 정책과 저장 기록으로 정해진다. 데이터 로드 중이면 대기열에 넣고 `true`. 데이터가 없거나(에러 로그), 이미 실행 중이거나(경고 로그), 시작 조건을 만족하지 않으면 `false`. `OnEnterScene` 전이면 에러 로그 후 `false`. |
+| `bool CreateNewCommandBehaviour(int identifier)` | 그래프를 시작한다. 시작 위치는 진행 정책과 저장 기록으로 정해진다. 데이터 로드 중이면 대기열에 넣고 `true`(그 전에 씬을 나가면 버린다). 데이터가 없거나(에러 로그), 이미 실행 중이거나(경고 로그), 시작 조건을 만족하지 않으면 `false`. 씬 밖(`OnEnterScene` 전, `OnExitScene` 후)이면 에러 로그 후 `false`. |
 | `void ResetProgress(int identifier)` | 저장 위치·완료 기록을 지운다. |
 | `bool IsCompleted(int identifier)` | 완료 기록이 있는지(`Once` 그래프용). |
 | `bool IsBackInputBlocked` | 지금 뒤로가기를 막아야 하는지(13.4). |
@@ -1037,7 +1038,7 @@ public sealed class EnemyCountCondition : CommandCondition
 툴바 상태가 "최신" 인지 확인한다. "export 필요" 면 저장하거나 Export 를 누른다. 자동 export 를 꺼 두었는지도 확인한다. "검증 오류" 면 오류를 먼저 고친다.
 
 **Q. `CreateNewCommandBehaviour` 가 false 를 반환한다.**
-콘솔을 본다. ① "등록된 데이터가 없습니다" → identifier 오타, export 누락, Addressables 라벨 누락. ② 로그 없이 false → 시작 조건(`Once`)으로 이미 완료된 그래프. ③ "OnEnterScene 호출 전" → `OnEnterScene` 보다 먼저 호출함(2.3). ④ "이미 실행 중인 그래프" 경고 → 같은 그래프가 아직 끝나지 않음.
+콘솔을 본다. ① "등록된 데이터가 없습니다" → identifier 오타, export 누락, Addressables 라벨 누락. ② 로그 없이 false → 시작 조건(`Once`)으로 이미 완료된 그래프. ③ "OnEnterScene 을 부르기 전" → `OnEnterScene` 보다 먼저 호출함(2.3). "씬을 나온 뒤" → 씬을 옮기는 코드 뒤에서 호출함(13.1). ④ "이미 실행 중인 그래프" 경고 → 같은 그래프가 아직 끝나지 않음.
 
 **Q. 튜토리얼이 처음부터 다시 시작된다.**
 진행 정책이 `ResumeFromSavePoint` 인지, 지나간 SavePoint 가 있는지, 그래프를 다시 export 해서 버전이 바뀌지 않았는지(콘솔 경고) 확인한다.

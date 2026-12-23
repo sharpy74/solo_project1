@@ -16,6 +16,22 @@ public static partial class CommandSystem
         Loaded,
     }
 
+    /// <summary>씬 연결 상태. 시작 요청은 씬 안(Preparing, Started)에서만 받는다.</summary>
+    private enum SceneState
+    {
+        /// <summary>아직 첫 씬에 들어가지 않았다.</summary>
+        None,
+
+        /// <summary>씬에 들어왔지만 아직 준비 중이다(OnEnterScene 후).</summary>
+        Preparing,
+
+        /// <summary>씬 준비가 끝났다(NotifySceneStarted 후).</summary>
+        Started,
+
+        /// <summary>씬을 나와 다음 씬을 기다린다(OnExitScene 후). 이전 씬의 오브젝트는 곧 파괴된다.</summary>
+        Exited,
+    }
+
     /// <summary>씬 시작 대기 중인 흐름. 등록 시점의 세대 번호로 유효성을 판단한다.</summary>
     private readonly struct SceneStartWaiter
     {
@@ -33,7 +49,7 @@ public static partial class CommandSystem
     public const string COMMAND_DATA_LABEL = "CommandData";
 
     private static MonoBehaviour monoBehaviour;
-    private static bool isSceneStarted;
+    private static SceneState sceneState;
     private static DataLoadState dataLoadState;
 
     private static readonly Dictionary<int, CommandGraphData> GRAPH_DATAS = new Dictionary<int, CommandGraphData>(32);
@@ -65,7 +81,7 @@ public static partial class CommandSystem
 #endif
 
     /// <summary>현재 씬의 기초 로드·생성(SceneInstance.OnStart)이 끝났는지.</summary>
-    public static bool IsSceneStarted => isSceneStarted;
+    public static bool IsSceneStarted => sceneState == SceneState.Started;
 
     /// <summary>Addressables 라벨 데이터 로드가 끝났는지.</summary>
     public static bool IsDataLoaded => dataLoadState == DataLoadState.Loaded;
@@ -125,7 +141,7 @@ public static partial class CommandSystem
     public static void OnEnterScene(MonoBehaviour behaviour)
     {
         monoBehaviour = behaviour;
-        isSceneStarted = false;
+        sceneState = SceneState.Preparing;
 
         if (dataLoadState == DataLoadState.NotLoaded)
         {
@@ -136,8 +152,16 @@ public static partial class CommandSystem
     /// <summary>SceneInstance.OnStart 가 끝난 뒤 호출한다. RegisterSceneStartWaiter 로 대기 중인 흐름을 일괄 진행한다.</summary>
     public static void NotifySceneStarted()
     {
+        // OnStart 안에서 씬을 옮기면, 씬을 나온 뒤에 이전 씬의 통지가 온다.
+        if (sceneState == SceneState.Exited)
+        {
+            return;
+        }
+
+        Debug.Assert(sceneState == SceneState.Preparing, "OnEnterScene 을 부른 뒤 한 번만 호출해야 합니다.");
+
         // 대기 목록 순회 중 새로 진입한 대기 명령이 즉시 진행되도록 먼저 상태를 바꾼다.
-        isSceneStarted = true;
+        sceneState = SceneState.Started;
 
         int loopCount = SCENE_START_WAITERS.Count;
         for (int i = 0; i < loopCount; i++)
@@ -156,6 +180,10 @@ public static partial class CommandSystem
     /// <summary>SceneInstance.Release 에서 호출한다. 실행 중인 runner 를 정지·정리한다. 저장된 진행은 정책에 따라 유지된다.</summary>
     public static void OnExitScene()
     {
+        // 시작 요청은 그 씬 안에서만 유효하다. 정지 처리 중에 들어오는 요청도 막도록 먼저 바꾼다.
+        sceneState = SceneState.Exited;
+        PENDING_REQUESTS.Clear();
+
         int loopCount = ACTIVE_RUNNERS.Count;
         for (int i = 0; i < loopCount; i++)
         {
@@ -176,7 +204,6 @@ public static partial class CommandSystem
         ACTIVE_RUNNERS.Clear();
 
         SCENE_START_WAITERS.Clear();
-        isSceneStarted = false;
     }
 
     /// <summary>
@@ -186,7 +213,7 @@ public static partial class CommandSystem
     /// </summary>
     public static void RegisterSceneStartWaiter(CommandExecution execution)
     {
-        Debug.Assert(!isSceneStarted, "씬이 이미 시작된 상태에서는 대기 등록 없이 진행해야 합니다.");
+        Debug.Assert(sceneState == SceneState.Preparing, "씬 준비 중에만 대기를 등록할 수 있습니다. 이미 시작된 상태에서는 대기 등록 없이 진행해야 합니다.");
         SCENE_START_WAITERS.Add(new SceneStartWaiter(execution));
     }
 
@@ -203,8 +230,8 @@ public static partial class CommandSystem
         dataLoadState = DataLoadState.Loaded;
 
         // 로드 완료 전에 들어온 시작 요청을 처리한다.
-        int loopCount = PENDING_REQUESTS.Count;
-        for (int i = 0; i < loopCount; i++)
+        // 시작한 그래프가 바로 씬을 나가면 OnExitScene 이 목록을 비우므로 개수를 매번 확인한다.
+        for (int i = 0; i < PENDING_REQUESTS.Count; i++)
         {
             StartRunner(PENDING_REQUESTS[i]);
         }
@@ -238,22 +265,29 @@ public static partial class CommandSystem
     /// identifier 의 그래프를 시작한다. 시작 위치는 진행 정책과 진행 저장소로 결정한다.
     /// 같은 그래프는 한 번에 하나만 실행한다. 실행 중이면 경고를 남기고 시작하지 않는다.
     /// 데이터 로드 중이면 요청을 보관했다가 로드 완료 후 처리하고 true 를 반환한다. 같은 요청은 하나만 보관한다.
+    /// 요청은 그 씬 안에서만 유효하다. 로드가 끝나기 전에 씬을 나가면 보관한 요청을 버린다.
     /// </summary>
-    /// <returns>시작(또는 대기열 등록)했으면 true. 데이터가 없거나, 이미 실행 중이거나, 시작 조건을 만족하지 않으면 false.</returns>
+    /// <returns>시작(또는 대기열 등록)했으면 true. 씬 밖이거나, 데이터가 없거나, 이미 실행 중이거나, 시작 조건을 만족하지 않으면 false.</returns>
     public static bool CreateNewCommandBehaviour(int identifier)
     {
-        switch (dataLoadState)
+        switch (sceneState)
         {
-            case DataLoadState.NotLoaded:
-                Debug.LogError($"[CommandSystem] 데이터 로드 전(OnEnterScene 호출 전)에 시작 요청이 들어왔습니다. identifier: {identifier}");
+            case SceneState.None:
+                Debug.LogError($"[CommandSystem] OnEnterScene 을 부르기 전에 시작 요청이 들어왔습니다. identifier: {identifier}");
                 return false;
 
-            case DataLoadState.Loading:
-                if (!PENDING_REQUESTS.Contains(identifier))
-                {
-                    PENDING_REQUESTS.Add(identifier);
-                }
-                return true;
+            case SceneState.Exited:
+                Debug.LogError($"[CommandSystem] 씬을 나온 뒤에 시작 요청이 들어왔습니다. 새 씬에 들어간 다음 시작하세요. identifier: {identifier}");
+                return false;
+        }
+
+        if (dataLoadState == DataLoadState.Loading)
+        {
+            if (!PENDING_REQUESTS.Contains(identifier))
+            {
+                PENDING_REQUESTS.Add(identifier);
+            }
+            return true;
         }
 
         return StartRunner(identifier);

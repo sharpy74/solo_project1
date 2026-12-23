@@ -253,11 +253,32 @@ public static class CommandGraphSmoke
         CAPTURED.Clear();
     }
 
-    /// <summary>씬 이동을 흉내 낸다: 실행 중 runner 정지 → 씬 시작 통지.</summary>
+    /// <summary>씬 이동을 흉내 낸다: 실행 중 runner 정지 → 새 씬 진입 → 씬 시작 통지.</summary>
     private static void SimulateSceneRestart(bool notifyStarted = true)
     {
         CommandSystem.OnExitScene();
+        SimulateEnterScene(notifyStarted);
+    }
+
+    private static void SimulateEnterScene(bool notifyStarted = true)
+    {
+        CommandSystem.OnEnterScene(GameManager.Instance.SceneInstance());
         if (notifyStarted) CommandSystem.NotifySceneStarted();
+    }
+
+    /// <summary>데이터 로드 중인 상태로 되돌린다. <see cref="FinishDataLoad"/> 를 부를 때까지 IsDataLoaded 가 false 다.</summary>
+    private static void SimulateDataLoading()
+    {
+        FieldInfo field = typeof(CommandSystem).GetField("dataLoadState", BindingFlags.Static | BindingFlags.NonPublic);
+        field.SetValue(null, Enum.Parse(field.FieldType, "Loading"));
+    }
+
+    /// <summary>실제 로드 함수를 실행해 로드를 끝낸다. 보관된 요청도 여기서 처리된다.</summary>
+    private static async Task FinishDataLoad()
+    {
+        typeof(CommandSystem).GetMethod("LoadGraphDatasAsync", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+        await WaitUntil(() => CommandSystem.IsDataLoaded, 5.0f);
+        await Task.Delay(50);
     }
 
     private static void OnLog(string message, string stackTrace, LogType type)
@@ -741,9 +762,75 @@ public static class CommandGraphSmoke
             Reset();
             CommandSystem.CreateNewCommandBehaviour(90028);
             int activeCount = CommandSystem.ActiveRunnerCount;
-            CommandSystem.NotifySceneStarted();
+            SimulateEnterScene();
             CommandSystem.CreateNewCommandBehaviour(90027);
             Check("14. 명령 안에서 씬 나가기", activeCount == 0 && Logs() == "stop,normal" && CAPTURED.Count == 0, $"{activeCount} {Logs()} / {string.Join(" / ", CAPTURED)}");
+        }
+
+        // 16. 로드 중에 받은 시작 요청은 그 씬 안에서만 유효하다 (BUG-12)
+        {
+            Reset();
+            SimulateDataLoading();
+            bool isQueued = CommandSystem.CreateNewCommandBehaviour(90027) && !CommandSystem.IsDataLoaded && Logs() == "";
+            await FinishDataLoad();
+            Check("16-1. 로드 중 요청은 로드가 끝나면 시작", isQueued && Logs() == "normal", $"{isQueued} {Logs()}");
+
+            Reset();
+            SimulateDataLoading();
+            isQueued = CommandSystem.CreateNewCommandBehaviour(90027);
+            SimulateSceneRestart();
+            await FinishDataLoad();
+            Check("16-2. 로드가 끝나기 전에 씬을 옮기면 이전 씬의 요청은 버림", isQueued && CommandSystem.IsDataLoaded && Logs() == "", $"{isQueued} '{Logs()}'");
+
+            Reset();
+            SimulateDataLoading();
+            CommandSystem.CreateNewCommandBehaviour(90028);
+            CommandSystem.CreateNewCommandBehaviour(90027);
+            await FinishDataLoad();
+            SimulateEnterScene();
+            Check("16-3. 보관된 첫 그래프가 씬을 나가면 나머지 요청은 버림", Logs() == "stop" && !CAPTURED.Any(m => m.StartsWith("Exception")), $"{Logs()} / {string.Join(" / ", CAPTURED)}");
+        }
+
+        // 17. 씬 밖에서는 시작하지 않는다 (BUG-05)
+        {
+            Reset();
+            CommandSystem.OnExitScene();
+            bool started = CommandSystem.CreateNewCommandBehaviour(90027);
+            bool isLogged = CAPTURED.Any(m => m.StartsWith("Error") && m.Contains("씬을 나온 뒤"));
+            CommandSystem.NotifySceneStarted();
+            bool startedAfterNotify = CommandSystem.CreateNewCommandBehaviour(90027);
+            Check("17-1. 씬을 나온 뒤에는 시작을 거절하고, 이전 씬의 늦은 시작 통지도 무시", !started && isLogged && !CommandSystem.IsSceneStarted && !startedAfterNotify && Logs() == "" && !CAPTURED.Any(m => m.StartsWith("Assert")),
+                $"{started} {isLogged} {startedAfterNotify} '{Logs()}' / {string.Join(" / ", CAPTURED)}");
+
+            Reset();
+            SimulateEnterScene(false);
+            bool startedWhilePreparing = CommandSystem.CreateNewCommandBehaviour(90027);
+            CommandSystem.NotifySceneStarted();
+            Check("17-2. 새 씬에 들어가면 준비 중이어도 시작", startedWhilePreparing && Logs() == "normal", $"{startedWhilePreparing} {Logs()}");
+
+            FieldInfo stateField = typeof(CommandSystem).GetField("sceneState", BindingFlags.Static | BindingFlags.NonPublic);
+            Reset();
+            if (stateField != null) stateField.SetValue(null, Enum.ToObject(stateField.FieldType, 0));
+            started = CommandSystem.CreateNewCommandBehaviour(90027);
+            Check("17-3. 첫 씬에 들어가기 전에는 시작을 거절", !started && Logs() == "" && CAPTURED.Any(m => m.StartsWith("Error") && m.Contains("OnEnterScene")), $"{started} '{Logs()}' / {string.Join(" / ", CAPTURED)}");
+            SimulateEnterScene();
+
+            // 실제 씬 이동: 이동을 부른 프레임에 대기 그래프를 시작해도, 이후 씬 이동이 막히지 않는다.
+            G g = new G();
+            g.Chain(g.Add(Wait(0.3f)), g.Add(Log("never")));
+            Register(g.Build(90031, CommandProgressPolicy.AlwaysFromStart));
+            Reset();
+            SceneInstance firstScene = GameManager.Instance.SceneInstance();
+            GameManager.Instance.LoadScene("Battle");
+            started = CommandSystem.CreateNewCommandBehaviour(90031);
+            await WaitUntil(() => GameManager.Instance.SceneInstance() != firstScene && CommandSystem.IsSceneStarted, 20.0f);
+            SceneInstance secondScene = GameManager.Instance.SceneInstance();
+            string moveError = "";
+            try { GameManager.Instance.LoadScene("Battle"); }
+            catch (Exception exception) { moveError = exception.GetType().Name; }
+            await WaitUntil(() => GameManager.Instance.SceneInstance() != secondScene && CommandSystem.IsSceneStarted, 5.0f);
+            Check("17-4. 실제 씬 이동 직후 시작 요청이 이후 씬 이동을 막지 않음", !started && moveError == "" && secondScene != firstScene && GameManager.Instance.SceneInstance() != secondScene && CommandSystem.ActiveRunnerCount == 0,
+                $"{started} '{moveError}' active: {CommandSystem.ActiveRunnerCount}");
         }
 
         // 15. 실제 씬 왕복(Battle → Title → Battle): 돌아와서 시작하면 마지막 SavePoint 부터, 저장이 없으면 처음부터
