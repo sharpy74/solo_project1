@@ -50,16 +50,24 @@ public sealed class CommandGraphDeleteHook : AssetModificationProcessor
         List<string> dataPaths = FindDataPaths(DELETING_GRAPH_GUIDS);
         DELETING_GRAPH_GUIDS.Clear();
 
-        // 실행 중인 runner 가 읽는 데이터일 수 있다(Exporter 와 같은 이유).
         if (EditorApplication.isPlaying)
         {
+            // 실행 중인 runner 가 읽는 데이터일 수 있다(Exporter 와 같은 이유).
             if (dataPaths.Count > 0)
             {
                 Debug.LogWarning($"[CommandGraph] Play Mode 중에는 지운 그래프의 데이터를 지우지 않습니다. Play Mode 를 끝낸 뒤 직접 지우세요.\n{string.Join("\n", dataPaths)}");
             }
-            return;
+        }
+        else
+        {
+            MoveToTrash(dataPaths);
         }
 
+        SaveAddressableGroup();
+    }
+
+    private static void MoveToTrash(List<string> dataPaths)
+    {
         int loopCount = dataPaths.Count;
         for (int i = 0; i < loopCount; i++)
         {
@@ -73,8 +81,6 @@ public sealed class CommandGraphDeleteHook : AssetModificationProcessor
                 Debug.LogError($"[CommandGraph] 지운 그래프의 데이터를 지우지 못했습니다. 직접 지우세요: {dataPaths[i]}");
             }
         }
-
-        SaveAddressableGroup();
     }
 
     private static bool IsGraphExisting(string graphGuid)
@@ -100,7 +106,7 @@ public sealed class CommandGraphDeleteHook : AssetModificationProcessor
 
     /// <summary>
     /// 지운 데이터의 등록은 Addressables 가 스스로 빼지만 저장하지는 않으므로 여기서 저장한다.
-    /// 폴더째 지워 데이터가 이미 없는 경우에도 필요하다. Addressables 설정이나 그룹은 없을 수 있다.
+    /// 폴더째 지워 데이터가 이미 없는 경우에도 필요하므로 Play Mode 중에도 부른다. Addressables 설정이나 그룹은 없을 수 있다.
     /// </summary>
     private static void SaveAddressableGroup()
     {

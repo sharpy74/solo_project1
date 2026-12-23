@@ -672,6 +672,7 @@ public static class CommandGraphExportSmoke
     private const string DELETE_FOLDER = FOLDER + "/Delete";
     private const string PLAY_DELETE_GRAPH = DELETE_FOLDER + "/PlayDelete.asset";
     private const string PLAY_DELETE_DATA = DELETE_FOLDER + "/PlayDelete_Data.asset";
+    private const string PLAY_DELETE_FOLDER = DELETE_FOLDER + "/PlayFolder";
     private const string GROUP_FILE = "Assets/AddressableAssetsData/AssetGroups/CommandData.asset";
 
     /// <summary>삭제 훅이 예약한 처리가 끝날 때까지 기다린다.</summary>
@@ -698,7 +699,7 @@ public static class CommandGraphExportSmoke
     private static bool HasData(string path) => AssetDatabase.LoadAssetAtPath<CommandGraphData>(path) != null && File.Exists(path);
     private static bool IsRegisteredOnDisk(string guid) => File.ReadAllText(GROUP_FILE).Contains(guid);
 
-    /// <summary>Edit Mode. 끝나면 RunDeletePlay 가 쓸 PlayDelete 그래프만 남긴다. RunDeleteCleanup 으로 정리한다.</summary>
+    /// <summary>Edit Mode. 끝나면 RunDeletePlay 가 쓸 PlayDelete 그래프와 PlayFolder 폴더만 남긴다. RunDeleteCleanup 으로 정리한다.</summary>
     public static async Task<string> RunDelete()
     {
         Begin();
@@ -780,6 +781,8 @@ public static class CommandGraphExportSmoke
         Check("D11. 데이터를 지우고 다른 내용으로 다시 export → 버전은 1 로 같아도 해시가 다름", again.ExportTarget.ExportVersion == 1 && again.ExportTarget.SourceHash != firstHash);
 
         CreateExported(PLAY_DELETE_GRAPH, 91208);
+        AssetDatabase.CreateFolder(DELETE_FOLDER, "PlayFolder");
+        CreateExported(PLAY_DELETE_FOLDER + "/InFolder.asset", 91210);
         return End();
     }
 
@@ -798,6 +801,14 @@ public static class CommandGraphExportSmoke
 
         Check("DP1. Play Mode 중 그래프를 지우면 데이터는 남기고 경고", !File.Exists(PLAY_DELETE_GRAPH) && HasData(PLAY_DELETE_DATA)
             && logs.Count == 1 && logs[0].StartsWith("Warning") && logs[0].Contains(PLAY_DELETE_DATA), string.Join(" / ", logs));
+
+        string keepGuid = AssetDatabase.AssetPathToGUID(PLAY_DELETE_DATA);
+        string folderGuid = AssetDatabase.AssetPathToGUID(PLAY_DELETE_FOLDER + "/InFolder_Data.asset");
+        bool registeredBefore = IsRegisteredOnDisk(folderGuid);
+        AssetDatabase.DeleteAsset(PLAY_DELETE_FOLDER);
+        await WaitDelayCall();
+        Check("DP2. Play Mode 중 폴더째 지워도 등록 해제를 디스크에 저장, 남긴 데이터의 등록은 유지",
+            registeredBefore && !IsRegisteredOnDisk(folderGuid) && IsRegisteredOnDisk(keepGuid), $"{registeredBefore} {IsRegisteredOnDisk(folderGuid)} {IsRegisteredOnDisk(keepGuid)}");
         return End();
     }
 
