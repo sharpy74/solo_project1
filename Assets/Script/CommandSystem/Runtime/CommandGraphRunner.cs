@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 그래프 1개의 실행 인스턴스(순수 C#). 같은 데이터 에셋을 여러 runner 가 동시에 실행할 수 있다.
+/// 그래프 1개의 실행 인스턴스(순수 C#). 같은 그래프를 한 번에 하나만 실행하는 제한은 <see cref="CommandSystem"/> 이 맡는다.
 /// 실행 상태는 모두 runner 와 <see cref="CommandExecution"/> 가 보유하며 데이터 에셋은 읽기만 한다.
 ///
 /// 진행 요청(Complete / End / Fork / Join)은 대기 큐에 넣고 단일 루프에서 처리한다(트램펄린).
