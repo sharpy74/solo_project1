@@ -292,16 +292,55 @@ public static class CommandGraphSmoke
             Check("1. Parallel/Wait×2/Join All/SetVariable/Branch(Variable) 순서", started && runningAfterStart == 1 && Logs() == "start,a,b,true", Logs());
             Check("1. 완료 후 runner 정리", CommandSystem.ActiveRunnerCount == baseRunners);
 
-            // 2. 동시 2회 실행 독립성
+            // 2. 실행 중인 그래프의 재시작은 막고, 명령 인스턴스를 공유하는 다른 그래프는 동시에 독립적으로 실행한다
+            Register(g.Build(90025, CommandProgressPolicy.AlwaysFromStart, intCount: 1));
             Reset();
             CommandSystem.CreateNewCommandBehaviour(90001);
-            CommandSystem.CreateNewCommandBehaviour(90001);
+            bool restarted = CommandSystem.CreateNewCommandBehaviour(90001);
+            bool isWarned = CAPTURED.Any(m => m.StartsWith("Warning") && m.Contains("90001"));
+            CommandSystem.CreateNewCommandBehaviour(90025);
             int running = CommandSystem.ActiveRunnerCount - baseRunners;
             await WaitUntil(() => CommandSystem.ActiveRunnerCount == baseRunners, 3.0f);
             // 두 runner 의 프레임 내 처리 순서는 보장하지 않으므로 항목별 개수와 각 runner 내부 순서만 확인한다.
             bool isCountMatched = LOG.Count(x => x == "start") == 2 && LOG.Count(x => x == "a") == 2 && LOG.Count(x => x == "b") == 2 && LOG.Count(x => x == "true") == 2;
             bool isOrdered = LOG.IndexOf("a") < LOG.IndexOf("b") && LOG.LastIndexOf("true") == LOG.Count - 1;
-            Check("2. 같은 데이터 동시 2회 실행", running == 2 && isCountMatched && isOrdered, $"running: {running}, log: {Logs()}");
+            Check("2. 실행 중 재시작은 경고 후 false, 다른 그래프는 동시 실행", !restarted && isWarned && running == 2 && isCountMatched && isOrdered, $"재시작 {restarted}, 경고 {isWarned}, running: {running}, log: {Logs()}");
+        }
+
+        // 2-1. Once 도 끝나기 전에는 다시 시작하지 않는다 (BUG-11)
+        {
+            const int ID = 90023;
+            CommandSystem.ResetProgress(ID);
+            G g = new G();
+            g.Chain(g.Add(Log("reward")), g.Add(Wait(0.2f)), g.Add(new End()));
+            Register(g.Build(ID, CommandProgressPolicy.AlwaysFromStart, new OnceBeginCondition()));
+
+            Reset();
+            bool first = CommandSystem.CreateNewCommandBehaviour(ID);
+            bool second = CommandSystem.CreateNewCommandBehaviour(ID);
+            await WaitUntil(() => CommandSystem.ActiveRunnerCount == baseRunners, 5.0f);
+            CommandSystem.ResetProgress(ID);
+            Check("2-1. 실행 중인 Once 그래프는 다시 시작하지 않음", first && !second && Logs() == "reward", $"{first}/{second} {Logs()}");
+        }
+
+        // 2-2. 데이터 로드 중에 같은 그래프를 여러 번 요청해도 한 번만 실행한다. 바로 끝나는 그래프도 같다.
+        {
+            const int ID = 90024;
+            G g = new G();
+            g.Add(Log("queued"));
+            Register(g.Build(ID, CommandProgressPolicy.AlwaysFromStart));
+
+            FieldInfo stateField = typeof(CommandSystem).GetField("dataLoadState", BindingFlags.Static | BindingFlags.NonPublic);
+            object loaded = stateField.GetValue(null);
+            stateField.SetValue(null, Enum.Parse(stateField.FieldType, "Loading"));
+            bool first = CommandSystem.CreateNewCommandBehaviour(ID);
+            bool second = CommandSystem.CreateNewCommandBehaviour(ID);
+            stateField.SetValue(null, loaded);
+
+            var pending = (List<int>)typeof(CommandSystem).GetField("PENDING_REQUESTS", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            int queuedCount = pending.Count(identifier => identifier == ID);
+            pending.RemoveAll(identifier => identifier == ID);
+            Check("2-2. 로드 중 같은 요청은 한 번만 대기", first && second && queuedCount == 1, $"{first}/{second} 대기 {queuedCount}");
         }
 
         // 3. Join Any: 먼저 도착한 흐름만 진행, 형제 흐름 정지

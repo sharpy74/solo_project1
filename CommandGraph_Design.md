@@ -2,7 +2,7 @@
 
 > 작성일: 2026-11-28 / 대상: Unity 6000.3.29f1 / 상태: **1~7단계 전체 구현 완료(2026-11-29), 런타임 Undo 제거(2026-12-07, 9.9)** / 재검토: 2026-11-28 (API 리플렉션 확인, 기존 코드 재조사, 질문 답변 전부 반영)
 
-> **이 문서에서 지금과 다른 부분 (2026-12-23, 모듈 분리)** — 아래 본문은 당시의 결정 기록이라 고치지 않았다. 다음 내용은 `CommandSystem_Module_Design.md` 가 우선한다. 사용법은 `CommandSystem_Manual.md` 를 본다.
+> **이 문서에서 지금과 다른 부분 (2026-12-23)** — 아래 본문은 당시의 결정 기록이라 고치지 않았다. 다음 표가 본문보다 우선한다. 모듈 분리의 자세한 내용은 `CommandSystem_Module_Design.md` 에 있다. 사용법은 `CommandSystem_Manual.md` 를 본다.
 >
 > | 이 문서의 내용 | 지금 |
 > |---|---|
@@ -10,6 +10,7 @@
 > | `CommandContextFlag`(`BlockBackspace`, `MoveNextImmediate`) | 삭제했다. 뒤로가기 차단은 `blockBackInput` 과 `CommandSystem.IsBackInputBlocked` 로 한다 |
 > | `WaitEnterScene`, `WaitForSeconds` 명령 | 모듈에서 뺐다. 프로젝트가 만든다 |
 > | 진행 저장소 교체는 구현체를 바꿔 끼운다(6장) | 프로젝트가 `CommandSystem.SetProgressStore` 로 등록한다. 기본은 그대로 JSON 파일이다 |
+> | 같은 에셋을 여러 runner 가 동시에 실행할 수 있다(3장, 6장) | 같은 그래프는 한 번에 하나만 실행한다(BUG-11). 시작할 때 대상을 넘길 수 없어 동시 실행이 쓸모없고, 진행 기록도 하나라 서로 덮어쓴다. 다른 그래프끼리는 동시에 실행할 수 있다 |
 > | `CommandSystem.Impl.cs`, `TimeManager`/`GameTime` 일시정지 | 삭제했다. 프로젝트가 `ICommandSystemHost` 를 등록한다 |
 
 ## 0. 새 세션 시작 가이드 (대화 초기화 후 이 절부터 읽는다)

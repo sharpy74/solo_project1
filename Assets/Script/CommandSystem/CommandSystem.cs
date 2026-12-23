@@ -234,9 +234,10 @@ public static partial class CommandSystem
 
     /// <summary>
     /// identifier 의 그래프를 시작한다. 시작 위치는 진행 정책과 진행 저장소로 결정한다.
-    /// 데이터 로드 중이면 요청을 보관했다가 로드 완료 후 처리하고 true 를 반환한다.
+    /// 같은 그래프는 한 번에 하나만 실행한다. 실행 중이면 경고를 남기고 시작하지 않는다.
+    /// 데이터 로드 중이면 요청을 보관했다가 로드 완료 후 처리하고 true 를 반환한다. 같은 요청은 하나만 보관한다.
     /// </summary>
-    /// <returns>시작(또는 대기열 등록)했으면 true. 데이터가 없거나 시작 조건을 만족하지 않으면 false.</returns>
+    /// <returns>시작(또는 대기열 등록)했으면 true. 데이터가 없거나, 이미 실행 중이거나, 시작 조건을 만족하지 않으면 false.</returns>
     public static bool CreateNewCommandBehaviour(int identifier)
     {
         switch (dataLoadState)
@@ -246,7 +247,10 @@ public static partial class CommandSystem
                 return false;
 
             case DataLoadState.Loading:
-                PENDING_REQUESTS.Add(identifier);
+                if (!PENDING_REQUESTS.Contains(identifier))
+                {
+                    PENDING_REQUESTS.Add(identifier);
+                }
                 return true;
         }
 
@@ -294,6 +298,12 @@ public static partial class CommandSystem
             return false;
         }
 
+        if (IsGraphRunning(identifier))
+        {
+            Debug.LogWarning($"[CommandSystem] 이미 실행 중인 그래프라 시작하지 않습니다. identifier: {identifier}");
+            return false;
+        }
+
         // beginCondition 이 없으면(null) 항상 시작할 수 있다.
         if (data.BeginCondition != null && !data.BeginCondition.IsBeginAble(data))
         {
@@ -311,6 +321,19 @@ public static partial class CommandSystem
         runner.Start(data, startIndex, resumeRecord, ON_RUNNER_FINISHED);
 
         return true;
+    }
+
+    private static bool IsGraphRunning(int identifier)
+    {
+        int loopCount = ACTIVE_RUNNERS.Count;
+        for (int i = 0; i < loopCount; i++)
+        {
+            if (ACTIVE_RUNNERS[i].Data.Identifier == identifier)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
