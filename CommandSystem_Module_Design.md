@@ -1,6 +1,6 @@
 # CommandSystem 모듈 분리 설계
 
-> 작성일: 2026-12-23 / 상태: **3단계까지 구현 완료, 4단계부터 대기** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
+> 작성일: 2026-12-23 / 상태: **4단계까지 구현 완료, 5단계 대기** / 관련 문서: `CommandGraph_Design.md`, `CommandSystem_Manual.md`
 
 ## 1. 목표
 `Assets/Script/CommandSystem/` 을 다른 프로젝트에서도 **모듈 코드를 고치지 않고** 쓸 수 있게 한다(git 서브모듈로 옮길 수 있는 상태).
@@ -10,7 +10,7 @@
 | 문제 | 위치 |
 |---|---|
 | 프로젝트가 채울 코드(`RequireImplement/`)가 모듈 안에 있다 | enum 3개, `CommandSystem.Impl.cs` |
-| 모듈 asmdef 가 이 프로젝트의 어셈블리를 참조한다 | `GameTime`, `Addressable`, `Singleton`, (에디터) `EditorUtillity` |
+| 모듈 asmdef 가 이 프로젝트의 어셈블리를 참조한다 | `GameTime`. `Addressable`, `Singleton`, (에디터) `EditorUtillity` 는 함께 배포한다(4.4) |
 | `partial class` 와 enum 은 어셈블리를 넘지 못해, `RequireImplement/` 를 지우고 프로젝트 폴더에 다시 만드는 것만으로는 컴파일되지 않는다 | asmdef 추가(2026-12-06) 이후 |
 
 ## 2. 결정
@@ -28,8 +28,9 @@
 
 ```
 Assets/Script/CommandSystem/              모듈
-  CommandSystem.asmdef                    패키지만 참조
+  CommandSystem.asmdef                    UniTask, Addressable, Singleton 참조
   ICommandSystemHost.cs                   신규
+Assets/Script/{Addressable, Singleton, Utilites}/   함께 배포(4.4)
 Assets/Script/CommandSystemProject/       프로젝트마다 만든다(내용은 4.3)
   CommandSystem.asmref                    이 폴더를 CommandSystem 어셈블리에 포함
   CommandContextType.cs
@@ -116,16 +117,27 @@ public interface ICommandSystemHost
 - 예시는 `AgentScripts/CommandGraphSmoke.cs` 의 `SmokeWait`, `SmokeWaitScene`. 지운 원본은 git 기록(커밋 `1f668ac6`)에 있다.
 - `WaitEnterScene` 을 `CommandSystemProject/` 에 넣어 확인했다. 파일 하나와 enum 값 하나로 노드 메뉴에 나타나고 동작한다(확인 뒤 삭제).
 
-### 4.4 프로젝트 어셈블리 참조 제거
+### 4.4 함께 배포할 폴더와 참조 정리
+데이터 로드는 `AddressableBundleLoader` 를 그대로 쓴다. `Addressable` 도 같은 서브모듈로 함께 배포하므로, CommandSystem 에 로드 코드를 따로 두지 않는다 (사용자, 2026-12-23).
 
-| 참조 | 쓰는 곳 | 처리 |
-|---|---|---|
-| `GameTime` | `CommandSystem.Impl.cs` | 4.2 로 없어진다 |
-| `Addressable`, `Singleton` | `CommandSystem.LoadGraphDatasAsync` 의 `AddressableBundleLoader` | Addressables 패키지를 직접 부른다. 라벨에 데이터가 하나도 없는 경우와 로드 실패를 명시적으로 처리한다 |
-| `EditorUtillity` (에디터 asmdef) | 쓰는 코드를 찾지 못함 | 참조를 지우고 컴파일로 확인한다 |
-| `using UnityEngine.Identifiers` | `CommandSystem.cs`, `CommandFunctionHandles.cs` | 쓰지 않는 것으로 보인다. 지우고 컴파일로 확인한다 |
+| 폴더 | 필요한 이유 |
+|---|---|
+| `CommandSystem` | 본체 |
+| `Addressable` | `CommandSystem.LoadGraphDatasAsync` 의 데이터 로드 |
+| `Singleton` | `AddressableBundleLoader` 가 상속한다 |
+| `Utilites` | `Addressable.asmdef` 가 참조한다. `Utilites/Editor` 의 `EditorUtility` 확장 메서드를 `CommandGraphEditor` 가 쓴다 |
 
-UniTask 와 Addressables 는 패키지이므로 쓰는 프로젝트가 설치한다.
+- UniTask 와 Addressables 는 패키지이므로 쓰는 프로젝트가 설치한다.
+- 프로젝트는 `CommandSystem.OnEnterScene` 보다 먼저 `AddressableBundleLoader.Instance.InitInstance()` 를 한 번 부른다(이 프로젝트는 `GameManager.Awake`).
+- 로드 실패 (사용자, 2026-12-23)
+  - 이 모듈에서 재시도하거나 복구하지 않는다. 파일 손상·용량 부족은 코드로 고칠 수 없고, 네트워크·버전 문제는 데이터를 내려받는 단계에서 처리한다.
+  - 원인은 Addressables 가 오류로 남긴다(`AddressableAssetSettings` 의 `m_LogResourceManagerExceptions` 가 켜져 있어야 한다). 실패하면 `IsDataLoaded` 는 false 로 남는다.
+- 지운 참조
+
+| 참조 | 처리 |
+|---|---|
+| `GameTime` | 4.2 로 없어졌다 |
+| `using UnityEngine.Identifiers` | 쓰는 코드가 없어 삭제 (`CommandSystem.cs`, `CommandFunctionHandles.cs`) |
 
 ## 5. 진행 단계
 단계마다 컴파일과 스모크 시험을 하고, 확인받은 뒤 따로 커밋한다.
@@ -135,8 +147,8 @@ UniTask 와 Addressables 는 패키지이므로 쓰는 프로젝트가 설치한
 | 1 | 완료 (2026-12-23) | `CommandContextFlag` 삭제, `blockBackInput` 과 `IsBackInputBlocked` 추가 | `CommandContext`, `CommandGraphRunner`, `CommandSystem`, `CommandNodeInspector`(주석) |
 | 2 | 완료 (2026-12-23) | `ICommandSystemHost` 추가, `Impl.cs` 삭제, `GameTime` 참조 제거 | `CommandSystem`, `ICommandSystemHost`, asmdef, `AgentScripts/CommandGraphSmoke` |
 | 3 | 완료 (2026-12-23) | enum 2개 이동, `.asmref` 추가, 대기 명령 2개 삭제 | 파일 이동, `Command/`, `AgentScripts` |
-| 4 | 대기 | `AddressableBundleLoader` 분리, 쓰지 않는 참조 제거 | `CommandSystem`, asmdef 2개 |
-| 5 | 대기 | 매뉴얼·설계 문서 갱신. 매뉴얼에 "새 프로젝트에 설치하기" 추가(4.3) | `CommandSystem_Manual.md`, `CommandGraph_Design.md` |
+| 4 | 완료 (2026-12-23) | 쓰지 않는 참조 제거. `Addressable` 등은 함께 배포하기로 결정(4.4) | `CommandSystem`, `CommandFunctionHandles` |
+| 5 | 대기 | 매뉴얼·설계 문서 갱신. 매뉴얼에 "새 프로젝트에 설치하기" 추가(4.3, 4.4) | `CommandSystem_Manual.md`, `CommandGraph_Design.md` |
 
 git 서브모듈로 실제로 떼어 내는 일(저장소 생성, 문서와 `AgentScripts` 배치)은 이 문서의 범위 밖이다.
 
