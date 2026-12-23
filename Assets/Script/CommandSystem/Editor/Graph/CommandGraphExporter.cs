@@ -15,6 +15,8 @@ public enum CommandGraphExportStatus
     UpToDate,
     /// <summary>데이터를 새로 만들거나 덮어썼다(exportVersion 증가).</summary>
     Exported,
+    /// <summary>Play Mode 중이라 하지 않았다.</summary>
+    Blocked,
 }
 
 /// <summary>
@@ -30,6 +32,7 @@ public static class CommandGraphExporter
     public const string DATA_SUFFIX = "_Data";
 
     private const string MENU_ROOT = "Utilities/Command Graph/";
+    private const string BLOCKED_MESSAGE = "[CommandGraph] Play Mode 중에는 export 할 수 없습니다. Play Mode 를 끝낸 뒤 다시 Export 하세요.";
 
     /// <summary>해시에서 제외하는 직렬화 경로. 결과 자체(해시·버전)와 에셋 메타 정보다.</summary>
     private static readonly HashSet<string> HASH_EXCLUDED_PATHS = new HashSet<string>
@@ -61,6 +64,14 @@ public static class CommandGraphExporter
         {
             Debug.LogError($"[CommandGraph] 검증 오류로 export 를 중단했습니다: {AssetDatabase.GetAssetPath(graph)}\n{result.ToReport()}", graph);
             return CommandGraphExportStatus.Failed;
+        }
+
+        // 실행 중인 runner 가 같은 데이터 에셋을 읽으므로, 덮어쓰면 노드를 건너뛰거나 예외가 난다.
+        // 내용이 같아도 데이터 연결과 Addressables 등록이 바뀔 수 있어 모두 막는다.
+        if (EditorApplication.isPlaying)
+        {
+            Debug.LogWarning($"{BLOCKED_MESSAGE}\n{AssetDatabase.GetAssetPath(graph)}", graph);
+            return CommandGraphExportStatus.Blocked;
         }
 
         if (!TryFindTarget(graph, out CommandGraphData target, out string targetPath))
@@ -176,6 +187,12 @@ public static class CommandGraphExporter
     [MenuItem(MENU_ROOT + "Export All")]
     public static void ExportAll()
     {
+        if (EditorApplication.isPlaying)
+        {
+            Debug.LogWarning(BLOCKED_MESSAGE);
+            return;
+        }
+
         List<CommandGraph> graphs = FindAllGraphs();
         int exported = 0;
         int upToDate = 0;

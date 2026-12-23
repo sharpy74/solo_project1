@@ -36,8 +36,9 @@ public sealed class CommandGraphSaveHook : AssetModificationProcessor
                 continue;
             }
 
-            // 검증 오류는 Exporter 가 로그로 남긴다. 저장 자체는 막지 않는다.
-            if (CommandGraphExporter.Export(graph, false, out _) == CommandGraphExportStatus.Failed)
+            // 검증 오류와 Play Mode 중 안내는 Exporter 가 로그로 남긴다. 저장 자체는 막지 않는다.
+            CommandGraphExportStatus status = CommandGraphExporter.Export(graph, false, out _);
+            if (status == CommandGraphExportStatus.Failed || status == CommandGraphExportStatus.Blocked)
             {
                 continue;
             }

@@ -587,6 +587,42 @@ public static class CommandGraphExportSmoke
         SwapContext(ID, 4, waitSlot);
         SwapContext(ID, 9, longWaitSlot);
 
+        // P3 ~ P5. Play Mode 중에는 그래프만 저장되고 데이터는 바뀌지 않는다 (BUG-18)
+        {
+            CommandGraph graph = AssetDatabase.LoadAssetAtPath<CommandGraph>(GRAPH_PATH);
+            CommandGraphData data = graph.ExportTarget;
+            int version = data.ExportVersion;
+            string hash = data.SourceHash;
+            var logs = new List<string>();
+            Application.LogCallback onLog = (message, stackTrace, type) => { if (type != LogType.Log) logs.Add(type + ": " + message.Split('\n')[0]); };
+            Application.logMessageReceived += onLog;
+
+            graph.AutoExportOnSave = true;
+            int added = graph.AddNode(new End(), Vector2.zero);
+            UnityEditor.EditorUtility.SetDirty(graph);
+            AssetDatabase.SaveAssetIfDirty(graph);
+            Check("P3. Play Mode 중 저장: 그래프는 저장, 자동 export 는 안내만", !UnityEditor.EditorUtility.IsDirty(graph) && data.ExportVersion == version && data.SourceHash == hash && logs.Count == 1 && logs[0].StartsWith("Warning") && logs[0].Contains("Play Mode"), string.Join(" / ", logs));
+
+            logs.Clear();
+            CommandGraphExportStatus status = CommandGraphExporter.Export(graph, true, out _);
+            CommandGraphExporter.ExportAll();
+            Check("P4. Play Mode 중 Export / Export All: 안내만", status == CommandGraphExportStatus.Blocked && data.ExportVersion == version && data.SourceHash == hash && logs.Count == 2 && logs.All(log => log.StartsWith("Warning") && log.Contains("Play Mode")), $"{status} / {string.Join(" / ", logs)}");
+
+            // 내용이 데이터와 같아도 막는다. 끊긴 데이터 연결을 다시 잇는 일도 하지 않는다.
+            logs.Clear();
+            graph.RemoveNode(added);
+            bool isSame = CommandGraphExporter.IsUpToDate(graph);
+            graph.ExportTarget = null;
+            status = CommandGraphExporter.Export(graph, false, out _);
+            Check("P5. Play Mode 중에는 데이터와 내용이 같아도 막음", isSame && status == CommandGraphExportStatus.Blocked && graph.ExportTarget == null && logs.Count == 1 && logs[0].Contains("Play Mode"), $"{isSame} {status} / {string.Join(" / ", logs)}");
+            Application.logMessageReceived -= onLog;
+
+            graph.ExportTarget = data;
+            graph.AutoExportOnSave = false;
+            UnityEditor.EditorUtility.SetDirty(graph);
+            AssetDatabase.SaveAssetIfDirty(graph);
+        }
+
         return End();
     }
 

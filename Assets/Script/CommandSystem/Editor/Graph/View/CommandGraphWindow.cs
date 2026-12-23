@@ -445,7 +445,7 @@ public sealed class CommandGraphWindow : EditorWindow
         {
             Debug.LogError($"[CommandGraph] {graph.name} export 실패\n{result.ToReport()}", graph);
         }
-        else
+        else if (status != CommandGraphExportStatus.Blocked)
         {
             Debug.Log($"[CommandGraph] {graph.name} export: {status}", graph);
         }
