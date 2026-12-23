@@ -385,10 +385,15 @@ public static class CommandGraphExporter
 
     #region 에셋 / Addressables
 
+    /// <summary>
+    /// export 할 데이터 에셋을 찾는다. 없으면 target 은 null 이고 targetPath 에 새로 만든다.
+    /// 다른 그래프의 데이터는 덮어쓰지 않는다. 주인은 이름이 아니라 데이터에 기록된 그래프 GUID 로 판단한다.
+    /// </summary>
     private static bool TryFindTarget(CommandGraph graph, out CommandGraphData target, out string targetPath)
     {
+        // 그래프를 복제하면 exportTarget 참조도 복사되어 원본의 데이터를 가리킨다. 이때는 자기 데이터를 새로 찾는다.
         target = graph.ExportTarget;
-        if (target != null)
+        if (target != null && !IsOwnedByOtherGraph(target, graph, out _))
         {
             targetPath = AssetDatabase.GetAssetPath(target);
             return true;
@@ -402,7 +407,23 @@ public static class CommandGraphExporter
             return false;
         }
 
+        if (target != null && IsOwnedByOtherGraph(target, graph, out string ownerPath))
+        {
+            Debug.LogError($"[CommandGraph] export 경로의 데이터가 다른 그래프의 것이라 export 를 중단했습니다: {targetPath} (주인: {ownerPath})\n이 데이터 에셋의 이름을 바꾸거나 export 하려는 그래프의 이름을 바꾸세요. 데이터 이름을 바꿔도 주인 그래프의 참조는 유지됩니다.", graph);
+            return false;
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// 데이터가 지금 존재하는 다른 그래프의 것인지. 주인 그래프가 삭제된 데이터는 이어받을 수 있으므로 false 다.
+    /// </summary>
+    private static bool IsOwnedByOtherGraph(CommandGraphData data, CommandGraph graph, out string ownerPath)
+    {
+        ownerPath = AssetDatabase.GUIDToAssetPath(data.SourceGraphGuid);
+        CommandGraph owner = AssetDatabase.LoadAssetAtPath<CommandGraph>(ownerPath);
+        return owner != null && owner != graph;
     }
 
     /// <summary>
