@@ -156,21 +156,25 @@ public sealed class NodeDragManipulator : PointerManipulator
 
     private void OnPointerCaptureOut(PointerCaptureOutEvent evt)
     {
+        Cancel();
+    }
+
+    /// <summary>드래그를 취소하고 원래 위치로 되돌린다. 진행 중이었으면 true.</summary>
+    public bool Cancel()
+    {
         if (!isActive)
         {
-            return;
+            return false;
         }
 
-        // 캡처를 잃으면 드래그를 취소하고 원래 위치로 되돌린다.
         int loopCount = dragViews.Count;
         for (int i = 0; i < loopCount; i++)
         {
             dragViews[i].SetPosition(startPositions[i]);
         }
         canvas.EdgeLayer.MarkDirtyRepaint();
-        isActive = false;
-        isDragging = false;
-        pointerId = PointerId.invalidPointerId;
+        End();
+        return true;
     }
 
     private void CollectDragTargets()

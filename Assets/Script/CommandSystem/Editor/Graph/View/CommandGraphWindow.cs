@@ -340,12 +340,15 @@ public sealed class CommandGraphWindow : EditorWindow
     {
         if (graph != null && canvas != null)
         {
+            canvas.CancelDrag();
             Refresh(false);
         }
     }
 
     private void OnModelChanged()
     {
+        // 끌어 놓아서 생긴 변경이면 조작기가 이미 끌기를 끝낸 뒤라 취소되지 않는다.
+        canvas.CancelDrag();
         Refresh(true);
     }
 

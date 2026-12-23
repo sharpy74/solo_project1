@@ -1,5 +1,6 @@
 // CommandGraph 4단계(편집) 스모크 테스트 (설계 문서 12장 에디터 검증). 모두 Edit Mode.
 //   unity command script run --file AgentScripts/CommandGraphEditSmoke.cs --entry CommandGraphEditSmoke.Run --timeout 120
+// 끄는 도중의 편집만: --entry CommandGraphEditSmoke.RunDragCancel
 // 임시 그래프를 Assets/ScriptableObects/CommandSystem/_Smoke/ 에 만들고 끝나면 지운다(실패해도 Cleanup 으로 지울 수 있음).
 // 마지막에 샘플 그래프를 다시 연다.
 using System;
@@ -426,6 +427,161 @@ public static class CommandGraphEditSmoke
         await Command("SelectAll");
         Check("5-11 SelectAll 명령", window.Selection.Count == graph.Nodes.Count);
         window.Selection.Clear();
+    }
+
+    // ---------- 7. 끄는 도중의 편집 (BUG-14) ----------
+
+    private static readonly List<string> ERRORS = new List<string>();
+
+    private static void CaptureError(string message, string stack, LogType type)
+    {
+        if (type != LogType.Log && type != LogType.Warning) ERRORS.Add($"{type}: {message.Split('\n')[0]}");
+    }
+
+    /// <summary>누른 채 끌기만 하고 놓지 않는다.</summary>
+    private static async Task HoldDrag(Vector2 from, Vector2 to)
+    {
+        ERRORS.Clear();
+        await Mouse(UnityEngine.EventType.MouseDown, from);
+        await Mouse(UnityEngine.EventType.MouseDrag, Vector2.Lerp(from, to, 0.5f));
+        await Mouse(UnityEngine.EventType.MouseDrag, to);
+    }
+
+    private static async Task Escape()
+    {
+        window.SendEvent(new Event { type = UnityEngine.EventType.KeyDown, keyCode = KeyCode.Escape });
+        await Task.Delay(60);
+    }
+
+    private static async Task Settle()
+    {
+        await WaitViewSynced();
+        await Task.Delay(100);
+    }
+
+    /// <summary>Edit Mode. 끄는 도중의 편집만 따로 시험한다.</summary>
+    public static async Task<string> RunDragCancel()
+    {
+        // 사용자가 열어 둔 창을 빌려 쓰면 끝난 뒤 보던 그래프로 되돌린다.
+        CommandGraphWindow[] opened = Resources.FindObjectsOfTypeAll<CommandGraphWindow>();
+        CommandGraph previous = opened.Length > 0 && opened[0].Canvas != null ? opened[0].Canvas.Graph : null;
+
+        Cleanup();
+        EnsureFolder(SMOKE_FOLDER);
+        graph = ScriptableObject.CreateInstance<CommandGraph>();
+        graph.Identifier = 91002;
+        graph.AutoExportOnSave = false;
+        graph.ExcludeFromBuildCheck = true;
+        AssetDatabase.CreateAsset(graph, SMOKE_PATH);
+        window = CommandGraphWindow.Open(graph);
+        model = window.EditModel;
+        window.Canvas.SetView(new Vector2(40, 40), 1.0f);
+
+        Application.logMessageReceived += CaptureError;
+        await TestDragCancel();
+        Application.logMessageReceived -= CaptureError;
+
+        if (previous != null) CommandGraphWindow.Open(previous);
+        else if (opened.Length == 0) window.Close();
+        Cleanup();
+        return Finish();
+    }
+
+    private static async Task TestDragCancel()
+    {
+        CommandGraphCanvas canvas = window.Canvas;
+        Vector2 offset = new Vector2(60, 30);
+        int save = model.AddNode(typeof(SavePoint), new Vector2(250, 0));
+        int end = model.AddNode(typeof(End), new Vector2(500, 0));
+        await Settle();
+
+        // 노드를 끄는 도중 삭제
+        Vector2 savePosition = graph.FindNodeOrNull(save).Position;
+        Vector2 point = HeaderPoint(save);
+        await HoldDrag(point, point + offset);
+        await Command("SoftDelete");
+        await Mouse(UnityEngine.EventType.MouseUp, point + offset);
+        Check("7-1 끄는 도중 삭제하고 놓아도 오류 없음", graph.FindNodeIndex(save) < 0 && ERRORS.Count == 0, string.Join(" / ", ERRORS));
+        UndoStep();
+        Check("7-2 Undo 1단계로 원래 위치에 복원", graph.FindNodeIndex(save) >= 0 && graph.FindNodeOrNull(save).Position == savePosition);
+        await Settle();
+
+        // Start 는 지워지지 않으므로 함께 끌다 지우면 Start 만 남는다
+        Vector2 startPosition = graph.FindNodeOrNull(CommandGraph.START_NODE_ID).Position;
+        window.Selection.SetRange(new List<int> { CommandGraph.START_NODE_ID, save });
+        point = HeaderPoint(save);
+        await HoldDrag(point, point + offset);
+        await Command("SoftDelete");
+        await Mouse(UnityEngine.EventType.MouseUp, point + offset);
+        Check("7-3 Start 와 함께 끌다 삭제하면 Start 는 제자리", graph.FindNodeIndex(save) < 0 && graph.FindNodeOrNull(CommandGraph.START_NODE_ID).Position == startPosition && ERRORS.Count == 0, string.Join(" / ", ERRORS));
+        UndoStep();
+        await Settle();
+
+        // 끌던 노드의 생성을 Undo
+        int added = model.AddNode(typeof(End), new Vector2(250, 200));
+        await Settle();
+        point = HeaderPoint(added);
+        await HoldDrag(point, point + offset);
+        UndoStep();
+        await Task.Delay(60);
+        await Mouse(UnityEngine.EventType.MouseUp, point + offset);
+        Check("7-4 끌던 노드의 생성을 Undo 해도 오류 없음", graph.FindNodeIndex(added) < 0 && ERRORS.Count == 0, string.Join(" / ", ERRORS));
+
+        // 다른 편집을 Undo
+        added = model.AddNode(typeof(End), new Vector2(250, 200));
+        await Settle();
+        point = HeaderPoint(save);
+        await HoldDrag(point, point + offset);
+        UndoStep();
+        await Task.Delay(60);
+        await Mouse(UnityEngine.EventType.MouseUp, point + offset);
+        Check("7-5 끄는 도중 Undo 하면 끌기 취소", graph.FindNodeIndex(added) < 0 && graph.FindNodeOrNull(save).Position == savePosition && ERRORS.Count == 0, graph.FindNodeOrNull(save).Position.ToString());
+        await Settle();
+
+        // 선택된 노드의 포트에서 선을 끌다가 삭제
+        window.Selection.Set(save);
+        await Settle();
+        Vector2 from = ConnectorPoint(canvas.FindNodeViewOrNull(save).GetOutputPortOrNull(0));
+        Vector2 to = HeaderPoint(end);
+        await HoldDrag(from, to);
+        bool hadPreview = canvas.EdgeLayer.HasPreview;
+        await Command("SoftDelete");
+        bool hasPreview = canvas.EdgeLayer.HasPreview;
+        await Mouse(UnityEngine.EventType.MouseUp, to);
+        Check("7-6 선을 끌다가 출발 노드를 지워도 오류 없음", hadPreview && !hasPreview && graph.FindNodeIndex(save) < 0 && graph.Edges.Count == 0 && ERRORS.Count == 0, $"{hadPreview} {hasPreview} " + string.Join(" / ", ERRORS));
+        UndoStep();
+        await Settle();
+
+        // Esc
+        point = HeaderPoint(save);
+        await HoldDrag(point, point + offset);
+        await Escape();
+        bool isSelectionKept = window.Selection.Single == save;
+        Vector2 viewOffset = HeaderPoint(save) - point;
+        await Mouse(UnityEngine.EventType.MouseUp, point + offset);
+        Check("7-7 끄는 도중 Esc: 끌기만 취소하고 선택 유지", isSelectionKept && viewOffset.sqrMagnitude < 1.0f && graph.FindNodeOrNull(save).Position == savePosition && ERRORS.Count == 0, $"{isSelectionKept} {viewOffset} {graph.FindNodeOrNull(save).Position}");
+        await Escape();
+        Check("7-8 끌지 않을 때 Esc: 선택 해제", window.Selection.Count == 0);
+
+        // 사각 선택 도중 Esc
+        Vector2 corner = canvas.worldBound.min + new Vector2(2, 2);
+        await HoldDrag(corner, canvas.worldBound.max - new Vector2(2, 2));
+        int selectedCount = window.Selection.Count;
+        await Escape();
+        await Mouse(UnityEngine.EventType.MouseDrag, corner + offset);
+        await Mouse(UnityEngine.EventType.MouseUp, corner + offset);
+        Check("7-9 사각 선택 도중 Esc: 고른 선택은 남기고 끝냄", selectedCount == graph.Nodes.Count && window.Selection.Count == selectedCount && ERRORS.Count == 0, $"{selectedCount} {window.Selection.Count}");
+        window.Selection.Clear();
+
+        // 평소 끌기, 끄는 도중 창 갱신
+        await Settle();
+        point = HeaderPoint(save);
+        await HoldDrag(point, point + offset);
+        UnityEditor.EditorUtility.SetDirty(graph);
+        await Task.Delay(400);
+        await Mouse(UnityEngine.EventType.MouseUp, point + offset);
+        Vector2 moved = graph.FindNodeOrNull(save).Position - savePosition;
+        Check("7-10 취소한 뒤에도 끌기가 되고, 주기적인 창 갱신에는 취소되지 않음", (moved - offset / canvas.Scale).sqrMagnitude < 1.0f && ERRORS.Count == 0, moved.ToString());
     }
 
     private static void TestCreateMenuTypes()

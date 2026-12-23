@@ -129,13 +129,19 @@ public sealed class RectSelectManipulator : PointerManipulator
 
     private void OnPointerCaptureOut(PointerCaptureOutEvent evt)
     {
-        if (isActive)
+        Cancel();
+    }
+
+    /// <summary>사각 선택을 끝낸다. 지금까지 고른 선택은 남긴다. 진행 중이었으면 true.</summary>
+    public bool Cancel()
+    {
+        if (!isActive)
         {
-            isActive = false;
-            isDragging = false;
-            marquee.style.display = DisplayStyle.None;
-            pointerId = PointerId.invalidPointerId;
+            return false;
         }
+
+        End();
+        return true;
     }
 
     /// <summary>캔버스 좌표 사각형과 겹치는 노드로 선택을 만든다.</summary>

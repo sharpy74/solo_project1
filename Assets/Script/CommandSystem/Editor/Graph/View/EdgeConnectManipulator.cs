@@ -114,13 +114,19 @@ public sealed class EdgeConnectManipulator : PointerManipulator
 
     private void OnPointerCaptureOut(PointerCaptureOutEvent evt)
     {
-        if (isActive)
+        Cancel();
+    }
+
+    /// <summary>연결을 만들지 않고 드래그를 취소한다. 진행 중이었으면 true.</summary>
+    public bool Cancel()
+    {
+        if (!isActive)
         {
-            isActive = false;
-            isDragging = false;
-            pointerId = PointerId.invalidPointerId;
-            canvas.EdgeLayer.ClearPreview();
+            return false;
         }
+
+        End();
+        return true;
     }
 
     /// <summary>놓은 위치의 대상을 찾아 연결하거나, 빈 곳이면 노드 생성 메뉴를 연다.</summary>

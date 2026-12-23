@@ -22,6 +22,9 @@ public sealed class CommandGraphCanvas : VisualElement
     private readonly GridBackground grid;
     private readonly CommandEdgeLayer edgeLayer;
     private readonly VisualElement content;
+    private readonly NodeDragManipulator nodeDrag;
+    private readonly EdgeConnectManipulator edgeConnect;
+    private readonly RectSelectManipulator rectSelect;
     private readonly Dictionary<int, CommandNodeView> nodeViews = new Dictionary<int, CommandNodeView>(32);
     private readonly List<CommandNodeView> nodeViewList = new List<CommandNodeView>(32);
 
@@ -68,9 +71,12 @@ public sealed class CommandGraphCanvas : VisualElement
         // 각 조작기는 시작 조건(버튼·수정키·대상 요소)이 서로 겹치지 않는다.
         // 팬: 중클릭 / Alt+좌클릭, 연결: 포트 위 좌클릭, 노드 이동: 노드 본체 좌클릭, 사각 선택: 빈 곳 좌클릭.
         this.AddManipulator(new PanZoomManipulator(this));
-        this.AddManipulator(new EdgeConnectManipulator(this));
-        this.AddManipulator(new NodeDragManipulator(this));
-        this.AddManipulator(new RectSelectManipulator(this));
+        edgeConnect = new EdgeConnectManipulator(this);
+        nodeDrag = new NodeDragManipulator(this);
+        rectSelect = new RectSelectManipulator(this);
+        this.AddManipulator(edgeConnect);
+        this.AddManipulator(nodeDrag);
+        this.AddManipulator(rectSelect);
         this.AddManipulator(new ContextualMenuManipulator(BuildContextMenu));
 
         RegisterCallback<GeometryChangedEvent>(OnCanvasGeometryChanged);
@@ -125,6 +131,18 @@ public sealed class CommandGraphCanvas : VisualElement
         Selection = selection;
         Selection.Changed += ApplySelection;
         ApplySelection();
+    }
+
+    /// <summary>
+    /// 진행 중인 끌기(노드 이동, 연결, 사각 선택)를 취소한다.
+    /// 끄는 도중 그래프가 바뀌면 조작기가 기억한 노드가 없어졌을 수 있으므로, 편집과 Undo/Redo 때 창이 호출한다.
+    /// 캡처만 놓으면 PointerCaptureOutEvent 가 다음 포인터 이벤트 뒤에 올 수 있어, 조작기를 직접 취소한다.
+    /// </summary>
+    /// <returns>끌던 중이었으면 true.</returns>
+    public bool CancelDrag()
+    {
+        // 셋 중 하나만 진행 중일 수 있다.
+        return nodeDrag.Cancel() || edgeConnect.Cancel() || rectSelect.Cancel();
     }
 
     /// <summary>선택 상태를 노드 뷰에 반영한다.</summary>
@@ -476,7 +494,11 @@ public sealed class CommandGraphCanvas : VisualElement
         }
         else if (evt.keyCode == KeyCode.Escape)
         {
-            Selection.Clear();
+            // 끌던 중이면 끌기만 취소하고 선택은 남긴다.
+            if (!CancelDrag())
+            {
+                Selection.Clear();
+            }
             evt.StopPropagation();
         }
     }
