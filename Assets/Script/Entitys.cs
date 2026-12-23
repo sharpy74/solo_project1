@@ -315,7 +315,7 @@ public class Entitys
         else
         {
             GameObject obj = loader.Instantiate("ActionObject", battleScene.EntityRoot);
-            ActionObject actionobject = obj.GetComponent<ActionObject>();
+            actionObject = obj.GetComponent<ActionObject>();
             actionObject.Init();
         }
         actionObject.ResetVariables(owner, baseActionData);
