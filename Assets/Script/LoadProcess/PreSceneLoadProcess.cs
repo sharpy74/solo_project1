@@ -2,7 +2,6 @@ using Cysharp.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using static TMPro.SpriteAssetUtilities.TexturePacker_JsonArray;
 
 public class PreSceneLoadProcess
 {
@@ -63,6 +62,7 @@ public class PreSceneLoadProcess
         
         if (totalLoadCount == 0)
         {
+            onLoadEndAction?.Invoke();
             return;
         }
 
@@ -114,6 +114,15 @@ public class PreSceneLoadProcess
             for (int i = 0; i < singleAssetLoadCount; i++)
             {
                 loader.ReleaseLoadedAsset(singleAssetNames[i]);
+            }
+        }
+
+        if (spriteLabelNames != null)
+        {
+            int labelCount = spriteLabelNames.Count;
+            for (int i = 0; i < labelCount; i++)
+            {
+                loader.ReleaseLoadedAssetByLabel(spriteLabelNames[i]).Forget();
             }
         }
 
