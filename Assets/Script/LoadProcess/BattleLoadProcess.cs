@@ -1,16 +1,12 @@
 using System;
 using UnityEngine;
-using System.Collections.Generic;
 
 public class BattleLoadProcess : PreSceneLoadProcess
 {
-    public BattleLoadProcess(Action onLoadEndAction) : base(onLoadEndAction)
+    public BattleLoadProcess(AssetScope assets, Action onLoadEndAction) : base(assets, onLoadEndAction)
     {
-        labelNames = new List<string>();
-        labelNames.Add("IngamePrefab");
-        labelNames.Add("IngameUI");
-
-        spriteLabelNames = new List<string>();
-        spriteLabelNames.Add("IngameSprite");
+        requests.Add(AssetRequest.Label<GameObject>("IngamePrefab"));
+        requests.Add(AssetRequest.Label<GameObject>("IngameUI"));
+        requests.Add(AssetRequest.Label<Sprite>("IngameSprite"));
     }
 }

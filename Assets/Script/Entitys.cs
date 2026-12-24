@@ -1,4 +1,3 @@
-using Cysharp.Threading.Tasks;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -17,9 +16,6 @@ public class Entitys
     private List<StatusInfluence>[] statusInfluencePool;
 
     private List<ActionObject> actionObjects;
-
-    private int requestInstantiateCount;
-    public bool IsEmptyInstantiate => requestInstantiateCount == 0;
 
     private const string ActionObjectKey = "ActionObject";
 
@@ -59,7 +55,8 @@ public class Entitys
         Debug.Assert(battleScene != null);
     }
 
-    public async UniTask Initialize()
+    /// <summary>전투에 쓸 오브젝트를 미리 생성한다. 하나라도 생성하지 못하면 전투를 시작하지 않는다.</summary>
+    public void Initialize()
     {
         IReadOnlyList<CreateInAdvanceData> createInAdvanceData = PlayData.CreateInAdvanceData;
         int loopCount = createInAdvanceData.Count;
@@ -70,10 +67,9 @@ public class Entitys
             switch (data.objectType)
             {
                 case ObjectType.BattleUnit:
-                    for (int j = 0; j < data.createCount; j++)
+                    if (!TryCreateBattleUnits(data.assetName, data.createCount))
                     {
-                        ++requestInstantiateCount;
-                        loader.InstantiateAsync(data.assetName, battleScene.EntityRoot, OnCreateBattleUnit);
+                        return;
                     }
                     break;
             }
@@ -81,11 +77,13 @@ public class Entitys
 
         for (int i = 0; i < 64; i++)
         {
-            ++requestInstantiateCount;
-            loader.InstantiateAsync(ActionObjectKey, battleScene.EntityRoot, OnCreateActionObject);
+            GameObject obj = loader.Instantiate(ActionObjectKey, battleScene.EntityRoot);
+            if (obj == null)
+            {
+                return;
+            }
+            OnCreateActionObject(obj);
         }
-
-        await UniTask.WaitUntil(() => IsEmptyInstantiate);
 
         activeBattleUnits.Add(player);
         player.OnStart();
@@ -142,15 +140,26 @@ public class Entitys
 
         if (units.Count < 8)
         {
-            const int createCount = 16;
-            requestInstantiateCount += createCount;
-            for (int i = 0; i < createCount; i++)
-            {
-                loader.InstantiateAsync(assetName, battleScene.EntityRoot, OnCreateBattleUnit);
-            }
+            TryCreateBattleUnits(assetName, 16);
         }
 
         return unit as T;
+    }
+
+    /// <returns>로드되지 않은 에셋이면 false. 오류 로그는 로더가 남긴다.</returns>
+    private bool TryCreateBattleUnits(string assetName, int createCount)
+    {
+        for (int i = 0; i < createCount; i++)
+        {
+            GameObject obj = loader.Instantiate(assetName, battleScene.EntityRoot);
+            if (obj == null)
+            {
+                return false;
+            }
+            OnCreateBattleUnit(assetName, obj);
+        }
+
+        return true;
     }
 
     private void OnCreateBattleUnit(string key, GameObject obj)
@@ -175,15 +184,12 @@ public class Entitys
                 units.Add(unit);
                 break;
         }
-        --requestInstantiateCount;
     }
 
-    private void OnCreateActionObject(string key, GameObject obj)
+    private void OnCreateActionObject(GameObject obj)
     {
         ActionObject actionobject = obj.GetComponent<ActionObject>();
         actionObjects.Add(actionobject);
-
-        --requestInstantiateCount;
     }
 
     public BattleUnit FindBattleUnitOrNull(BattleUnitType type)

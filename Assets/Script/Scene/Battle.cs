@@ -22,7 +22,7 @@ public class Battle : SceneInstance
         EnemySpawner = new EnemySpawner();
         EnemySpawner.Init();
 
-        loadProcess = new BattleLoadProcess(OnAssetLoadEnd);
+        loadProcess = new BattleLoadProcess(Assets, OnAssetLoadEnd);
         loadProcess.LoadAssets().Forget();
     }
 
@@ -30,7 +30,7 @@ public class Battle : SceneInstance
     {
         SetPreLoadState(PreLoadCondition.LoadAsset);
 
-        Entity.Initialize().Forget();
+        Entity.Initialize();
     }
 
     protected override void OnStart()

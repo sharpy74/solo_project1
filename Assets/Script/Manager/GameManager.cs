@@ -26,7 +26,6 @@ public class GameManager : ManagerWithMono<GameManager>
 
         GlobalVariables = Resources.Load<GlobalVariables>("ScriptableObject/GlobalVariables");
 
-        AddressableBundleLoader.Instance.InitInstance();
         DontDestroyOnLoad(this);
 
         SceneManager.activeSceneChanged += ActiveSceneChanged;

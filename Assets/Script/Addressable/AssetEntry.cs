@@ -1,5 +1,6 @@
 using System;
 using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.ResourceManagement.ResourceLocations;
 
 /// <summary>
 /// 캐시 항목 하나. 주소와 요청한 타입의 조합마다 하나씩 있다.
@@ -7,6 +8,7 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 /// </summary>
 internal sealed class AssetEntry
 {
+    public readonly IResourceLocation location;
     public readonly string address;
     public readonly Type assetType;
     public readonly AsyncOperationHandle handle;
@@ -26,9 +28,10 @@ internal sealed class AssetEntry
     public bool IsLoaded => handle.IsDone && handle.Status == AsyncOperationStatus.Succeeded;
     public bool IsFailed => handle.IsDone && handle.Status == AsyncOperationStatus.Failed;
 
-    public AssetEntry(string address, Type assetType, AsyncOperationHandle handle)
+    public AssetEntry(IResourceLocation location, Type assetType, AsyncOperationHandle handle)
     {
-        this.address = address;
+        this.location = location;
+        address = location.PrimaryKey;
         this.assetType = assetType;
         this.handle = handle;
     }

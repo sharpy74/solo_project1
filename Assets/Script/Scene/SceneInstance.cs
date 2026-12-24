@@ -8,6 +8,8 @@ public abstract class SceneInstance : MonoBehaviour
     public UIController UIController { get; private set; }
     public SafeAreaController SafeAreaController { get; private set; }
 
+    /// <summary>이 씬에서 쓰는 에셋의 묶음. 씬을 나갈 때 해제한다.</summary>
+    public AssetScope Assets { get; private set; }
 
     protected PreSceneLoadProcess loadProcess;
 
@@ -25,6 +27,8 @@ public abstract class SceneInstance : MonoBehaviour
         UICam = UIController.Camera;
 
         SafeAreaController = new SafeAreaController();
+
+        Assets = AddressableBundleLoader.Instance.CreateScope();
 
         // 커맨드 시스템의 코루틴 호스트 지정 및 데이터 로드 시작
         CommandSystem.OnEnterScene(this);
@@ -68,9 +72,6 @@ public abstract class SceneInstance : MonoBehaviour
 
         UIController.Release();
 
-        if (loadProcess != null)
-        {
-            loadProcess.ReleaseLoadedAssets();
-        }
+        Assets.Release();
     }
 }

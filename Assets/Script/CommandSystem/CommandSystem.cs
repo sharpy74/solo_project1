@@ -73,6 +73,9 @@ public static partial class CommandSystem
     /// <summary>중복 일시정지 횟수. 첫 일시정지와 마지막 해제 때만 host 를 호출한다.</summary>
     private static int pauseCount;
 
+    /// <summary>그래프 데이터의 묶음. 데이터는 씬이 바뀌어도 쓰므로 해제하지 않는다.</summary>
+    private static AssetScope graphDataScope;
+
     private static readonly HashSet<int> EXECUTED_PAUSE_IDENTIFIERS = new HashSet<int>(4);
 #if !ENABLE_UNITASK
     private static readonly Queue<WaitForSecondsHandle> WAIT_FOR_SECONDS_HANDLES = new Queue<WaitForSecondsHandle>(8);
@@ -219,7 +222,12 @@ public static partial class CommandSystem
     {
         dataLoadState = DataLoadState.Loading;
 
-        await AddressableBundleLoader.Instance.LoadAssetsAsync(COMMAND_DATA_LABEL, ON_DATA_LOADED);
+        graphDataScope = AddressableBundleLoader.Instance.CreateScope();
+        AssetLoadStatus status = await graphDataScope.LoadLabelAsync(COMMAND_DATA_LABEL, ON_DATA_LOADED);
+        if (status == AssetLoadStatus.Failed)
+        {
+            Debug.LogError($"[CommandSystem] '{COMMAND_DATA_LABEL}' 라벨에 로드하지 못한 데이터가 있습니다. 성공한 데이터만 사용합니다.");
+        }
 
         dataLoadState = DataLoadState.Loaded;
 

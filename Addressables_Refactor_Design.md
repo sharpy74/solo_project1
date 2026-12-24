@@ -14,7 +14,7 @@
 | 사전 | XML 정보 클래스 3개 삭제 | 완료 (`ab29cdd8`) |
 | 1 | 로더 내부: 캐시 항목, 사용 횟수, 실패 처리 | 완료 (2026-12-24) |
 | 2 | `AssetScope`: 묶음 단위 로드, 해제, 취소 | 완료 (2026-12-24) |
-| 3 | 사용처 전환, 예전 로드 API 삭제 | 대기 |
+| 3 | 사용처 전환, 예전 로드 API 삭제 | 완료 (2026-12-24) |
 | 4 | 다운로더: 카탈로그·해시 확인, 전체 다운로드, 로드 중 다운로드 차단 | 대기 |
 | 5 | 유닛을 프레임에 나눠 생성 | 대기 |
 | 6 | 번들 빌드 확인, 문서 갱신 | 대기 |
@@ -245,12 +245,18 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 - `LoadAsync` 는 모두 캐시에 있어도 다음 프레임에 끝난다. 로드할 에셋이 하나도 없으면(빈 라벨 등) 부른 자리에서 바로 끝난다.
 - 진행률은 프레임마다 한 번만 보낸다. 한 프레임에 모두 끝나면 1 만 온다. 로드할 것이 없어도 1 을 한 번 보낸다.
 - 묶음을 해제하면 `LoadAsync` 를 기다리던 코드는 다음 프레임에 이어진다. 그때는 씬이 이미 바뀌었을 수 있으므로 `Canceled` 면 아무것도 하지 않고 돌아간다.
-- `TryGetLoadedAsset` 과 `Instantiate` 는 아직 예전 캐시를 본다. 묶음으로 로드한 에셋은 3단계 전까지 이 함수들로 찾을 수 없다.
+- `TryGetLoadedAsset` 과 `Instantiate` 는 3단계에서 새 캐시를 보도록 바꿨다.
 
 ### 3단계. 사용처 전환
 - 4.8 의 `SceneInstance`, `PreSceneLoadProcess`, `BattleLoadProcess`, `CommandSystem`, `GameManager` 를 바꾼다. `Entitys` 는 호출 방식만 새 API 에 맞춘다.
 - 같은 단계에서 `TryGetLoadedAsset`, `Instantiate` 가 새 캐시를 보게 하고 예전 로드 API 와 캐시를 지운다.
 - **전투 로딩이 끝나지 않는 문제가 여기서 해결된다.** 그 전에는 `IngameSprite` 라벨에 에셋을 넣지 않는다.
+
+구현 메모
+- `Entitys` 는 `Instantiate` 로 바로 생성한다. 로드가 끝난 프리팹은 예전에도 같은 프레임에 생성됐으므로 `requestInstantiateCount` 와 `WaitUntil` 을 없앴다. 전투는 예전보다 한 프레임 일찍 시작한다. 5단계에서 나눠 생성하기로 하면 `Initialize` 를 다시 async 로 바꾼다.
+- 미리 생성할 오브젝트를 하나라도 만들지 못하면 전투를 시작하지 않는다. 로더가 주소를 로그로 남긴다.
+- `PreSceneLoadProcess` 를 상속한 클래스는 생성자에서 `requests` 를 채운다. 에셋마다 남기던 `Load Success` 로그는 없앴다.
+- `AssetEntry` 에 `location` 을 추가했다. `Instantiate` 가 로드할 때와 같은 위치로 생성한다.
 
 ### 4단계. 다운로더
 - `AddressableBundleDownloader` 를 4.9 대로 다시 만든다. 클래스 이름은 유지한다.
@@ -265,7 +271,7 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 ### 6단계. 정리
 - `Addressable.asmdef` 의 `Utillites` 참조는 남긴다. 빼면 `Debug` 가 `UnityEngine.Debug` 로 바뀌어 릴리스에 로그가 나온다.
 - Use Existing Build 모드로 번들을 빌드해 확인한다.
-- 문서: `CLAUDE.md` 의 Addressable 과 에셋 프리로드 설명, `CommandSystem_Manual.md` 의 `Addressable` 관련 설명과 `InitInstance()` 항목을 고친다.
+- 문서: `CLAUDE.md` 의 Addressable 과 에셋 프리로드 설명, `CommandSystem_Manual.md` 의 `Addressable` 관련 설명, `InitInstance()` 항목, 데이터 로드 실패 설명(이제 실패해도 `IsDataLoaded` 가 true 가 된다)을 고친다. `CommandSystem_Module_Design.md` 의 같은 내용도 고친다.
 
 ## 6. 영향과 위험
 
@@ -308,3 +314,15 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 - **여러 스프라이트가 든 시트(Multiple).** 라벨이나 주소만으로는 안의 스프라이트를 모두 얻지 못한다. 낱장으로 등록한다.
 - **`ObjectReference` 의 주소 갱신.** 주소를 문자열로 저장하므로, 주소를 바꾸거나 등록을 빼면 에셋을 다시 저장할 때까지 예전 값이 남는다.
 - **리뷰에서 발견한 다른 버그.** 미리 만든 `ActionObject` 64개에 `Init()` 이 불리지 않아 풀로 돌아오지 않는 문제(`Entitys.OnCreateActionObject`), `Battle.EntityRoot` 가 항상 null 인 문제. 5단계에서 같은 코드를 만지므로 그 전에 고칠지 정한다.
+
+## 9. 알려진 문제 (고치지 않고 기록만 함)
+
+### 9.1 `CommandSystem` 의 데이터 로드 완료를 관리하는 곳이 없다 (2026-12-24, 사용자)
+- **현상:** 첫 씬의 `SceneInstance.PreLoad` → `CommandSystem.OnEnterScene` 에서 `LoadGraphDatasAsync` 를 시작만 하고 아무도 완료를 기다리지 않는다. `IsDataLoaded` 를 읽는 곳이 없고, `PreLoadCondition`(`LoadAsset`, `Entitiy`)에도 들어 있지 않다.
+- **영향**
+  - 그래프 데이터가 준비되기 전에 씬이 시작될 수 있다.
+  - 로드 중에 들어온 시작 요청은 보관했다가 처리하지만, 그 전에 씬을 나가면 버려진다. `Title` 은 로드를 시작한 직후 전투로 넘어간다.
+  - 일부가 실패해도 로그만 남고 상태는 `Loaded` 가 된다. 게임은 실패를 알 수 없다.
+- **지금 드러나지 않는 이유:** `CommandData` 라벨이 비어 있고 `CreateNewCommandBehaviour` 를 부르는 게임 코드가 없다.
+- **방향:** 로드를 부르는 위치 등을 바꾸면 될 것으로 본다(사용자). 구체적인 방법은 정하지 않았다. 4단계에서 `Title` 의 다운로드와 로드 순서를 정하므로 그때 함께 검토할 수 있다.
+- 로드가 여러 번 불리는 문제는 아니다. 게임을 실행하는 동안 한 번만 불리는 것을 확인했다(2026-12-24).
