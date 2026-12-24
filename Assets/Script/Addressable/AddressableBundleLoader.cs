@@ -330,10 +330,9 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
     private readonly Dictionary<string, AssetEntry> entries = new Dictionary<string, AssetEntry>(256);
 
     /// <summary>에셋 묶음을 만든다. 만든 쪽이 다 쓴 뒤 Release 를 불러야 한다.</summary>
-    /// <param name="name">로그에 표시할 이름.</param>
-    public AssetScope CreateScope(string name)
+    public AssetScope CreateScope()
     {
-        return new AssetScope(this, name);
+        return new AssetScope(this);
     }
 
     /// <summary>
@@ -420,6 +419,8 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
                 RemoveFromCache(entry);
             }
         }
+
+        entry.isCompleted = true;
     }
 
     private AssetEntry FindEntryOrNull(string address, Type assetType)

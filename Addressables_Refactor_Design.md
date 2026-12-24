@@ -68,8 +68,7 @@ SceneInstance.Assets      CommandSystem 의 묶음        ← 사용하는 쪽
 |---|---|
 | `AddressableBundleLoader.cs` | 캐시, 조회, 인스턴스 생성과 해제 |
 | `AssetEntry.cs` (신규, internal) | 캐시 항목 하나 |
-| `AssetScope.cs` (신규) | 묶음 |
-| `AssetLoadOperation.cs` (신규, internal) | 묶음의 로드 요청 한 번. 위치 조회, 진행률, 취소 |
+| `AssetScope.cs` (신규) | 묶음. 로드, 진행률, 취소, 해제 |
 | `AssetRequest.cs` (신규) | 로드 요청 하나 (주소 또는 라벨 + 타입) |
 | `AssetLoadStatus.cs` (신규) | `Succeeded`, `Failed`, `Canceled` |
 | `AddressableBundleDownloader.cs` | 카탈로그 갱신, 전체 다운로드, 검증 (4.9) |
@@ -81,7 +80,7 @@ SceneInstance.Assets      CommandSystem 의 묶음        ← 사용하는 쪽
 ```csharp
 public sealed class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 {
-    public AssetScope CreateScope(string name);
+    public AssetScope CreateScope();
     public T TryGetLoadedAsset<T>(string address) where T : UnityEngine.Object;   // 없으면 null
     public GameObject Instantiate(string address, Transform parent);              // 로드되지 않았으면 오류 로그 + null
     public void DestroyInstantiateObj(GameObject obj);
@@ -125,8 +124,8 @@ public readonly struct AssetRequest
 3. 전체 개수는 2번의 항목 수다. 항목이 끝날 때마다 `onProgress` 에 비율을 넘긴다. 실패한 항목도 끝난 것으로 센다.
 4. 모두 끝나면 상태를 돌려준다. 항목이 0개면 바로 `Succeeded` 다.
 
-- 핸들마다 `await` 하지 않는다. 묶음 로드 하나가 `Completed` 콜백으로 남은 수를 세고, 0 이 되면 `UniTaskCompletionSource` 를 완료한다. `ToUniTask` 는 실패를 예외로 던지므로 쓰지 않는다.
-- 이미 끝난 핸들도 `Completed` 콜백은 그 자리에서 불리지 않고 나중에 온다. 로드 도중에 완료 처리가 끼어들지 않는다.
+- 로드는 `AssetScope` 의 async 함수 하나로 한다. 진행 상태는 지역 변수라 동시에 여러 번 로드해도 섞이지 않는다. 핸들을 `await` 하면 실패가 예외로 오므로, 매 프레임 끝난 항목 수를 확인한다.
+- 끝났는지는 핸들이 아니라 `AssetEntry.isCompleted` 로 본다. 로더가 실패 로그와 캐시 제거를 마친 뒤에 켜지므로, `Failed` 를 받자마자 해제해도 로그가 남는다.
 - `LoadLabelAsync` 의 `onLoaded` 는 전부 끝난 뒤 성공한 에셋만 라벨 순서대로 부른다.
 
 ### 4.4 실패
@@ -138,7 +137,7 @@ public readonly struct AssetRequest
 - 성공한 에셋은 묶음이 계속 가진다. 해제는 묶음을 만든 쪽이 한다.
 
 ### 4.5 로드 중 해제 (취소)
-- 진행 중인 로드는 `Canceled` 로 바로 끝나고, 그 뒤의 콜백은 무시한다. `onProgress` 와 `onLoaded` 는 더 부르지 않는다.
+- 진행 중인 로드는 다음 프레임에 `Canceled` 로 끝난다. `onProgress` 와 `onLoaded` 는 더 부르지 않는다.
 - 진행 중인 핸들도 바로 해제한다. Addressables 는 로드가 끝날 때까지 작업을 스스로 붙잡고 있어 안전하다.
 - 호출한 쪽은 `Canceled` 를 받으면 아무것도 하지 않고 돌아간다.
 - 해제한 묶음은 다시 쓰지 않는다. 다시 로드를 요청하면 Assert 로 알린다.
@@ -232,7 +231,7 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 
 구현 메모 (2단계에서 쓸 것)
 - `AcquireEntry` / `ReleaseEntry` / `FindLoadedAssetOrNull<T>` 는 internal 이다. `AcquireEntry` 는 부를 때마다 사용 횟수를 늘리므로, 한 묶음이 같은 항목을 한 번만 세게 하는 것은 `AssetScope` 가 한다.
-- 항목마다 완료 처리가 가장 먼저 등록되므로, 묶음의 완료 콜백이 불릴 때는 실패 로그와 캐시 제거가 끝나 있다.
+- 묶음은 `AssetEntry.isCompleted` 로 완료를 확인한다. 이 값이 켜졌을 때는 실패 로그와 캐시 제거가 끝나 있다.
 - 라벨이나 주소에 위치가 없는 경우의 실패 처리는 조회를 하는 2단계에서 넣는다.
 - 에셋을 읽다 실패하면 로더의 로그와 별도로 Addressables 도 오류 로그를 1개 남긴다.
 
@@ -240,10 +239,12 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 - 로드, 실패, 취소, 해제를 구현한다. 아직 게임 코드는 쓰지 않으며 검증 스크립트로만 확인한다.
 - `InstantiateBatchAsync` 는 5단계에서 넣는다.
 
+처음에는 요청마다 `AssetLoadOperation` 객체를 만들었다가 async 함수로 합쳤다(2026-12-24, 사용자 제안). 기다리는 비용을 에디터에서 재 보니 에셋 500개에 프레임당 약 16µs 로 차이가 의미 없었고, 콜백 등록이 없어 할당은 줄었다.
+
 구현 메모 (3단계에서 쓸 것)
-- `LoadAsync` 는 모두 캐시에 있어도 부른 자리에서 끝나지 않고 나중에 끝난다. 요청 목록이 비어 있을 때만 바로 끝난다.
-- 진행률은 빈 목록이나 빈 라벨이어도 마지막에 1 을 한 번 보낸다.
-- 묶음을 해제하면 `LoadAsync` 를 기다리던 코드가 `Release` 안에서 바로 이어진다. 그 시점에 에셋은 이미 반납되어 있다.
+- `LoadAsync` 는 모두 캐시에 있어도 다음 프레임에 끝난다. 로드할 에셋이 하나도 없으면(빈 라벨 등) 부른 자리에서 바로 끝난다.
+- 진행률은 프레임마다 한 번만 보낸다. 한 프레임에 모두 끝나면 1 만 온다. 로드할 것이 없어도 1 을 한 번 보낸다.
+- 묶음을 해제하면 `LoadAsync` 를 기다리던 코드는 다음 프레임에 이어진다. 그때는 씬이 이미 바뀌었을 수 있으므로 `Canceled` 면 아무것도 하지 않고 돌아간다.
 - `TryGetLoadedAsset` 과 `Instantiate` 는 아직 예전 캐시를 본다. 묶음으로 로드한 에셋은 3단계 전까지 이 함수들로 찾을 수 없다.
 
 ### 3단계. 사용처 전환

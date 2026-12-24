@@ -20,6 +20,9 @@ internal sealed class AssetEntry
     /// <summary>캐시에서 조회되는지. 로드에 실패하면 가진 묶음이 남아 있어도 false 다.</summary>
     public bool isCached;
 
+    /// <summary>로드가 끝나고 로더의 처리(실패 로그, 캐시 제거)까지 마쳤는지. 묶음은 핸들 대신 이 값으로 완료를 확인한다.</summary>
+    public bool isCompleted;
+
     public bool IsLoaded => handle.IsDone && handle.Status == AsyncOperationStatus.Succeeded;
     public bool IsFailed => handle.IsDone && handle.Status == AsyncOperationStatus.Failed;
 
