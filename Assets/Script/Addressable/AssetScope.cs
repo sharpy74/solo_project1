@@ -105,19 +105,8 @@ public sealed class AssetScope
         {
             AssetRequest request = requests[i];
 
-            // Addressables 초기화가 끝난 뒤에는 조회가 바로 끝난다.
+            // 초기화는 로드하기 전에 끝나 있으므로 조회는 이 자리에서 바로 끝난다.
             AsyncOperationHandle<IList<IResourceLocation>> locationHandle = Addressables.LoadResourceLocationsAsync(request.key, request.assetType);
-            while (!locationHandle.IsDone && !IsReleased)
-            {
-                await UniTask.Yield();
-            }
-
-            if (IsReleased)
-            {
-                Addressables.Release(locationHandle);
-                return AssetLoadStatus.Canceled;
-            }
-
             if (!TryAcquireEntries(request, locationHandle, addedEntries, loadEntries))
             {
                 hasFailed = true;
@@ -180,7 +169,7 @@ public sealed class AssetScope
     private bool TryAcquireEntries(in AssetRequest request, AsyncOperationHandle<IList<IResourceLocation>> locationHandle,
         HashSet<AssetEntry> addedEntries, List<AssetEntry> loadEntries)
     {
-        // 카탈로그를 읽지 못하면 조회 자체가 실패한다.
+        // 해당하는 에셋이 없으면 실패가 아니라 빈 목록이 온다. 여기서 실패하는 것은 초기화 전에 불렀거나 조회 작업 자체의 오류다.
         if (locationHandle.Status != AsyncOperationStatus.Succeeded)
         {
             Debug.LogError($"[AssetScope] 에셋 위치를 조회하지 못했습니다. key: {request.key}, type: {request.assetType.Name}");

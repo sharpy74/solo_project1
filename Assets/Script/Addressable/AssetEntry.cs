@@ -25,8 +25,8 @@ internal sealed class AssetEntry
     /// <summary>로드가 끝나고 AssetCache 의 처리(실패 로그, 캐시 제거)까지 마쳤는지. 묶음은 핸들 대신 이 값으로 완료를 확인한다.</summary>
     public bool isCompleted;
 
-    public bool IsLoaded => handle.IsDone && handle.Status == AsyncOperationStatus.Succeeded;
-    public bool IsFailed => handle.IsDone && handle.Status == AsyncOperationStatus.Failed;
+    public bool IsLoaded => handle.Status == AsyncOperationStatus.Succeeded;
+    public bool IsFailed => handle.Status == AsyncOperationStatus.Failed;
 
     public AssetEntry(IResourceLocation location, Type assetType, AsyncOperationHandle handle)
     {

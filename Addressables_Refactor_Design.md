@@ -16,7 +16,7 @@
 | 2 | `AssetScope`: 묶음 단위 로드, 해제, 취소 | 완료 (2026-12-24) |
 | 3 | 사용처 전환, 예전 로드 API 삭제 | 완료 (2026-12-24) |
 | 추가 | `AddressableBundleLoader` 의 이름을 `AssetCache` 로 변경 | 완료 (2026-12-24) |
-| 4 | 다운로더: 카탈로그·해시 확인, 전체 다운로드, 로드 중 다운로드 차단 | 대기 |
+| 4 | 다운로더: 카탈로그·해시 확인, 전체 다운로드, 로드 중 다운로드 차단 | 완료 (2026-12-24) |
 | 5 | 유닛을 프레임에 나눠 생성 | 대기 |
 | 6 | 번들 빌드 확인, 문서 갱신 | 대기 |
 
@@ -73,7 +73,6 @@ SceneInstance.Assets      CommandSystem 의 묶음        ← 사용하는 쪽
 | `AssetRequest.cs` (신규) | 로드 요청 하나 (주소 또는 라벨 + 타입) |
 | `AssetLoadStatus.cs` (신규) | `Succeeded`, `Failed`, `Canceled` |
 | `AddressableBundleDownloader.cs` | 카탈로그 갱신, 전체 다운로드, 검증 (4.9) |
-| `CachedOnlyBundleProvider.cs` (신규) | 로드 중 재다운로드 차단 (4.9) |
 | `ImageExtensions.cs`, `AssetReference/ObjectReference.cs` | 그대로 |
 
 ### 3.1 공개 API
@@ -164,16 +163,18 @@ public readonly struct AssetRequest
 | `CommandSystem` | 전용 묶음을 만들어 `LoadLabelAsync<CommandGraphData>` 로 로드한다. 이 묶음은 씬과 관계없이 유지한다. 실패하면 오류 로그를 남기고 성공한 데이터로 계속한다 |
 | `Entitys` | `Battle` 의 묶음으로 나눠 생성한다. `requestInstantiateCount` 와 `WaitUntil` 은 반환된 상태로 대신한다 |
 | `GameManager` | `InitInstance()` 호출을 지운다. 초기화할 것이 없다 |
-| `Title` | `base.PreLoad()` 보다 먼저 다운로더를 시작하고, `Ready` 가 된 뒤 전투로 넘어간다 (4단계) |
+| `Title` | 다운로더로 모든 번들을 받고 검증한 뒤에 `base.PreLoad()` 를 부르고 전투로 넘어간다 (4단계) |
 
 `UIController`, `ActionBtn`, `SetSprite`, `SetTexture` 는 바꾸지 않는다.
 
 ### 4.9 다운로드와 로드의 분리
 **원칙: 다운로드와 검증을 모두 끝낸 뒤에만 로드한다. 로드 중에는 에셋이 없더라도 다운로드하지 않는다.** (사용자)
 
+**경계: 다운로드는 `Title` 에서 모두 끝내고, 로드하는 쪽(`AssetScope`, `AssetCache`)은 다운로드를 신경 쓰지 않는다.** (사용자) 로드 코드에는 다운로더의 상태를 확인하거나 기다리는 처리를 넣지 않는다. 로드 중 다운로드는 다운로더가 `Ready` 가 될 때 한 번에 막는다.
+
 다운로더의 순서는 다음과 같다.
 
-1. 원격 카탈로그의 해시를 비교해 바뀌었으면 갱신한다(`CheckForCatalogUpdates` → `UpdateCatalogs`). 시점을 다운로더가 정하도록 Addressables 설정의 `Only update catalogs manually` 를 켠다.
+1. 원격 카탈로그의 해시를 비교해 바뀌었으면 갱신한다(`CheckForCatalogUpdates` → `UpdateCatalogs`).
 2. 카탈로그에 있는 모든 번들을 대상으로 받을 용량을 구한다. 라벨 목록은 필요 없고, 여러 라벨이 함께 쓰는 번들도 한 번만 센다.
 3. 용량을 게임에 알린다. 받을지 묻는 화면은 게임이 만든다.
 4. 전체 번들을 한 번에 받는다. 진행률은 `GetDownloadStatus` 의 바이트로 계산한다. 받은 번들은 CRC 로 확인하고, 해시를 버전으로 하여 캐시에 저장된다.
@@ -181,21 +182,22 @@ public readonly struct AssetRequest
 
 이미 캐시에 있던 번들도 4번을 거친다. CRC 설정이 지금처럼 `Enabled, Including Cached` 이면 이때 함께 확인된다. 받을 용량이 0 이어도 4번을 건너뛰지 않는다.
 
-로더는 세 가지로 다운로드를 막는다.
+`Ready` 이후에는 다음과 같이 다운로드를 막는다.
 
 | 상황 | 처리 |
 |---|---|
-| 다운로드가 끝나기 전에 로드를 요청 | 진행 중이면 `Ready` 까지 기다린다. 시작하지 않았거나 실패했으면 `Failed` |
-| `Ready` 이후 캐시가 지워짐 | 로드 직전에 요청한 에셋의 받을 용량을 확인한다. 0 이 아니면 받지 않고 `Failed` |
-| 캐시된 번들을 읽다 실패 | Addressables 는 기본으로 캐시를 지우고 **스스로 다시 받는다**(`AssetBundleProvider.cs`). `AssetBundleProvider` 를 상속해 `ShouldRetryDownloadError` 가 로드 단계에서는 false 를 돌려주게 하고, 그룹의 프로바이더로 지정한다 |
+| 다운로드가 끝나기 전에 로드를 요청 | 일어나지 않게 순서로 막는다. `Title` 은 `Ready` 가 된 뒤에 `base.PreLoad()` 를 부르므로, `CommandSystem` 을 포함한 모든 로드가 그 뒤에 시작한다 |
+| `Ready` 이후 캐시가 지워지거나 손상됨 | `Ready` 가 될 때 `Addressables.WebRequestOverride` 로 원격 요청의 주소를 지운다. 캐시에 없는 번들의 다운로드, Addressables 의 재시도, `UnityWebRequest` 가 손상된 캐시를 스스로 다시 받는 것이 모두 막히고 로드는 `Failed` 가 된다. 정상인 캐시는 번들 이름과 해시로 찾으므로 영향이 없다. `AssetScope` 를 거치지 않는 로드도 막힌다 |
 
 - `Ready` 이후에는 카탈로그를 갱신하지 않는다.
 - 로드 단계에서 `Failed` 가 나면 게임을 다시 시작했을 때 다운로더가 빠진 번들을 받는다.
 - 다운로드 실패는 네트워크 때문에 실제로 자주 일어난다. 로드 실패와 달리 게임이 다시 시도할 수 있게 상태로 돌려준다. 다시 시도하면 이미 받은 번들은 받지 않는다.
-- `Title` 이 다운로더를 가장 먼저 시작한다. `CommandSystem` 은 `Title` 의 `PreLoad` 에서 데이터 로드를 시작하므로, 그 전에 불러야 한다.
+- `Title` 이 다운로더를 가장 먼저 시작한다. `CommandSystem` 은 `base.PreLoad` 에서 데이터 로드를 시작하므로, 준비가 끝난 뒤에 부른다.
 - 모든 그룹이 로컬이면 받을 것이 없어 바로 `Ready` 가 된다.
 
 #### 로드 중 재다운로드 차단의 근거와 부작용 (2026-12-24 조사)
+**아래 조사에서 검토한 전용 프로바이더(`ShouldRetryDownloadError` 재정의)는 쓰지 않는다.** 위의 주소 지우기만으로 같은 효과가 나고, 그룹마다 설정을 바꿀 필요가 없어 표의 마지막 세 부작용도 생기지 않는다(2026-12-24 확인). 앞의 두 부작용은 그대로다.
+
 Addressables 는 1.11.2(2020-06)부터 캐시에서 읽지 못한 번들을 캐시에서 지우고 다시 받는다(패키지 `CHANGELOG.md`). 매뉴얼에는 설명이 없다. 재정의하는 함수는 2.0.3 에서 추가된 공식 확장 지점이다.
 
 | 부작용 | 대응 |
@@ -264,9 +266,22 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 - 다운로더가 가장 먼저 `Addressables.InitializeAsync` 를 부르고 결과를 확인한다. 실패하면 `Failed` 다. 부르지 않아도 첫 요청 때 저절로 초기화되지만, 초기화가 실패해도 라벨 조회는 빈 목록으로 성공해서 원인을 알기 어렵다(2.10.3 코드로 확인, 2026-12-24).
 - `AssetScope` 의 "카탈로그를 읽지 못하면 조회 자체가 실패한다" 주석은 위와 같이 사실이 아니므로 고친다.
 - `AddressableBundleDownloader` 를 4.9 대로 다시 만든다. 클래스 이름은 유지한다.
-- 재다운로드를 막는 프로바이더를 추가하고 모든 그룹에 지정한다.
-- 로더에 준비 상태 확인과 로드 직전 용량 확인을 넣는다. `Title` 의 시작 순서를 바꾼다.
+- 로드 중에는 다시 받지 않게 한다.
+- `Title` 의 시작 순서를 바꾼다.
 - 그룹의 원격 경로와 카탈로그 설정은 검증할 때만 바꾸고 되돌린다. 실제 배포 주소는 따로 정한다.
+
+구현 메모 (2026-12-24)
+- `Title` 은 `CheckAsync` → `DownloadAsync` → `base.PreLoad` → 전투 순서로 진행한다. 준비가 끝날 때까지 `enabled` 를 꺼서 `SceneInstance.Update` 가 돌지 않게 한다.
+- 용량을 묻거나 다시 시도하는 화면은 아직 없어, 실패하면 로그를 남기고 `Title` 에 머문다. 창 프리팹도 번들에 있으므로 그 화면은 `UIController` 로 열지 않고 `Title` 씬에 직접 두어야 한다.
+- 처음에는 `AssetScope` 가 `Ready` 를 기다리게 했다가 뺐다(사용자). 다운로드와 로드의 경계가 섞이기 때문이다.
+- 다시 시도할 때는 `CheckAsync` 부터 부른다. 초기화 실패는 앱 안의 카탈로그가 없는 경우라 다시 시도해도 실패한다.
+- 로드 중 다운로드는 `AddressableBundleDownloader.BlockRemoteRequest` 하나로 막는다. 처음에는 전용 프로바이더를 만들어 모든 그룹에 지정했지만, 기본 프로바이더로도 서버 요청이 0번인 것을 확인하고 뺐다. **그룹과 Addressables 설정은 바꾸지 않았다.**
+- 원격 경로와 원격 카탈로그 만들기(`Build Remote Catalog`)는 배포 주소를 정할 때 설정한다.
+- **원격 카탈로그를 켤 때 `Only update catalogs manually` 도 함께 켠다.** 끄면 Addressables 가 초기화하면서 카탈로그를 스스로 갱신한다. 이때 해시는 받고 카탈로그 파일을 받지 못하면 초기화 자체가 실패하고, 앱을 다시 켜기 전에는 재시도해도 복구되지 않는다. 켜면 같은 상황에서 재시도로 복구된다(2026-12-24 확인). 지금은 원격 카탈로그를 쓰지 않아 영향이 없다.
+- 진행률이 필요 없는 핸들은 `await handle.Task` 로 기다린다. 핸들을 바로 `await` 하면 실패가 예외로 나와 `Failed` 로 바뀌지 못하고 `Preparing` 에 멈춘다. 매 프레임 `UniTask.Yield` 는 진행률을 알리는 다운로드와 묶음 로드 두 곳에만 쓴다.
+- **원격 카탈로그를 켜면 오프라인으로 시작할 수 없다.** 번들을 모두 받아 두었어도 서버의 해시를 확인하지 못하면 `Failed` 다.
+- `Ready` 이후에는 `Addressables.WebRequestOverride` 를 다운로더가 쓴다. 인증 헤더 등을 넣으려면 그 전에 넣는다.
+- 모두 캐시된 42MB 를 CRC 까지 확인하는 데 에디터(PC)에서 약 0.2초 걸렸다. CRC 설정은 바꾸지 않았고, 기기에서 다시 잰다.
 
 ### 5단계. 나눠 생성
 - 시작하기 전에 전투 시작과 보충 생성에서 실제로 얼마나 끊기는지 잰다. 효과가 작으면 이 단계를 하지 않는다.
@@ -305,7 +320,6 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 | 4 | 번들 하나를 바꿔 다시 배포 | 바뀐 번들만 받는다 |
 | 4 | `Ready` 후 캐시를 지우고 로드 | `Failed`, 서버로 가는 요청 0회 |
 | 4 | 캐시된 번들 파일을 손상시키고 로드 | `Failed`, 서버로 가는 요청 0회. Unity 가 요청 안에서 스스로 다시 받지 않는지도 확인한다 |
-| 4 | 모든 그룹의 프로바이더 | 빠진 그룹 없이 `CachedOnlyBundleProvider` 가 지정되어 있다 |
 | 5 | 전투 시작과 보충 생성 | 프레임당 생성 수가 상한 이하이고 보충이 겹치지 않는다 |
 | 6 | 번들 빌드 후 Use Existing Build 모드로 전투 시작 | 에디터 모드와 같다 |
 
