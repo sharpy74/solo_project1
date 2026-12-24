@@ -20,6 +20,8 @@ Editor tool: `Utilities > TableConverter` converts the XML tables to binary (`Ta
 
 All game code is in `Assets/Script/`. Most of it compiles into `Assembly-CSharp`. The separate asmdefs are `Addressable`, `Singleton` and `Utillites` (spelled that way, folder `Utilites`), plus the third-party `VirtualButtonsScripts`. Code in those asmdefs can't reference `Assembly-CSharp` types. Code is in the global namespace.
 
+Design documents are in `Claude_Log/Design/` and manuals in `Claude_Log/Manual/`. `Claude_Log/` is git-ignored, so they exist only on the working PC.
+
 Third-party art and demo content is under `Assets/ExternalAssets/` and `Assets/VirtualButtonsForUnity/`. Leave it alone unless asked.
 
 ## Architecture
@@ -28,13 +30,14 @@ Third-party art and demo content is under `Assets/ExternalAssets/` and `Assets/V
 - `GameManager` (`ManagerWithMono`, DontDestroyOnLoad) loads `Resources/ScriptableObject/GlobalVariables` and hooks `SceneManager.activeSceneChanged`.
 - Change scenes only with `GameManager.LoadScene`. It releases the current `SceneInstance` (UI, loaded assets) before the old scene unloads, because a Single load destroys the old scene before `activeSceneChanged` fires. Calling `SceneManager.LoadScene` directly trips an assert.
 - When a scene changes, it **reflects the scene name to a C# type** (`System.Type.GetType(sceneName)`) and creates a GameObject with that `SceneInstance` subclass (`Title`, `Lobby`, `Battle`). A new scene needs a matching `SceneInstance` class with exactly the same name.
-- `SceneInstance.PreLoad()` finds the `"UI"` GameObject (`UIController`) and sets up the cameras and safe area. `OnStart()` runs only after every `PreLoadCondition` has been marked ready through `SetPreLoadState`.
-- Asset preloading: each scene has a `PreSceneLoadProcess` subclass (e.g. `BattleLoadProcess`) that lists Addressable **labels** (`IngamePrefab`, `IngameUI`, `IngameSprite`). When loading finishes, its callback calls `SetPreLoadState(PreLoadCondition.LoadAsset)`. `Release()` frees the label assets.
+- `SceneInstance.PreLoad()` finds the `"UI"` GameObject (`UIController`) and sets up the cameras and safe area, creates the scene's `AssetScope` (`Assets`) and calls `CommandSystem.OnEnterScene`. `OnStart()` runs only after every `PreLoadCondition` has been marked ready through `SetPreLoadState`.
+- `Title` prepares content first: `AddressableBundleDownloader` `CheckAsync()` → `DownloadAsync()`, and only then `base.PreLoad()`. **All downloading finishes here.** Code that loads assets must run after it and must not check or wait for the downloader.
+- Asset preloading: a scene that preloads assets has a `PreSceneLoadProcess` subclass (e.g. `BattleLoadProcess`) that adds `AssetRequest`s for Addressable **labels** (`IngamePrefab`, `IngameUI`, `IngameSprite`) and loads them into the scene's `Assets`. On success its callback calls `SetPreLoadState(PreLoadCondition.LoadAsset)`; on failure it logs an error and the scene does not start. `SceneInstance.Release()` releases `Assets`.
 - Managers: `Manager<T>`, `ManagerWithMono<T>`, `UpdateableManager<T>` and `UpdateableManagerWithMono<T>` in `Manager/IManager.cs`. Each registers itself with `GameManager` in `Init()`.
 
 ### Battle loop
 - `Battle` (SceneInstance) owns `Entitys`, `EnemySpawner` and the HUD. It drives the update loop by hand: `Update` passes `Time.deltaTime * TimeManager.Instance.GameSpeed` into `Entity.OnUpdate` and `EnemySpawner.OnUpdate`. Gameplay objects don't use their own `Update()`; they receive `OnUpdate(deltaTime)` / `OnFixedUpdate`. Pause works by setting GameSpeed (it is 0 during loading).
-- `Entitys` instantiates units through `AddressableBundleLoader` (from `PlayData.CreateInAdvanceData`), tracks active units, and **owns the object pools** for `SearchMethod` and `StatusInfluence`, one pool list per enum value.
+- `Entitys` instantiates units through `AssetCache` (from `PlayData.CreateInAdvanceData`), tracks active units, and **owns the object pools** for `SearchMethod` and `StatusInfluence`, one pool list per enum value.
 - Hierarchy: `WorldObject` → `BattleUnit` → `Player` / `Enemy`. Each unit has a `UnitStatus` (`PlayerStatus` / `EnemyStatus`) that wraps `StatusAttributes` and a `StatusInfluenceInfo`.
 - Unit AI and state use `BehaviourController`, a dictionary of `BehaviourState` subclasses keyed by `UnitState` (Idle / Stun / Action / Dead). Each unit type has its own state classes under `Battle/Player/BehaviourState` and `Battle/Enemy/BehaviourState`.
 
@@ -55,9 +58,12 @@ Third-party art and demo content is under `Assets/ExternalAssets/` and `Assets/V
 - A custom `UIWindowTransition` must apply its starting state before its first `await`; `UIProgressTransition` subclasses already do.
 
 ### Other systems
-- `Addressable/`: `AddressableBundleLoader` (load/instantiate/release by name or label) and `AddressableBundleDownloader` (remote download, last tested against S3 and unchanged since; current testing is mostly local).
+- `Addressable/` (design and decisions in `Claude_Log/Design/Addressables_Refactor_Design.md`):
+  - `AssetScope`: a group of assets loaded and released together. Create it with `AssetCache.Instance.CreateScope()`, load with `LoadAsync` / `LoadLabelAsync`, and call `Release()` once. Loads return an `AssetLoadStatus`; they don't throw. Request concrete types (`GameObject`, `Sprite`), not `UnityEngine.Object`.
+  - `AssetCache`: finds loaded assets (`TryGetLoadedAsset`) and instantiates loaded prefabs (`Instantiate` / `DestroyInstantiateObj`). It never loads on demand: an asset that isn't loaded gives null.
+  - `AddressableBundleDownloader`: updates the catalog, then downloads and verifies every bundle. Once it is `Ready`, remote requests are blocked through `Addressables.WebRequestOverride`, so don't replace that hook afterwards. Tested against a local HTTP server; all groups are local for now.
 - `Utilites/Tables/`: XML tables in `Assets/Tables/` (template: `Template.xml`) are converted to binary in `Resources/Tables`. A new table type needs a `TableType` enum entry, a `TRFoundation` subclass and a case in `TableFactory`.
-- `CommandSystem/`: a partial static class. Project-specific pieces go in `RequireImplement/`, and commands are authored in the `CommandGraph` graph editor (`CommandSystem/Editor/Graph`, design in `CommandGraph_Design.md`). It switches between UniTask and coroutine code paths on `ENABLE_UNITASK`, which is **not** defined in this project, so the coroutine path is the one that compiles.
+- `CommandSystem/`: a partial static class. Project-specific pieces go in `RequireImplement/`, and commands are authored in the `CommandGraph` graph editor (`CommandSystem/Editor/Graph`, design in `Claude_Log/Design/CommandGraph_Design.md`, usage in `Claude_Log/Manual/CommandSystem_Manual.md`). It switches between UniTask and coroutine code paths on `ENABLE_UNITASK`, which is **not** defined in this project, so the coroutine path is the one that compiles.
 - `UserController/`: virtual joystick and action buttons for mobile input. The camera follows the player through `ObjectFollower`, set up in `Battle.OnStart`.
 
 ## Rules
