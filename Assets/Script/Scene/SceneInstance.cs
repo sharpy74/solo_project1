@@ -28,7 +28,7 @@ public abstract class SceneInstance : MonoBehaviour
 
         SafeAreaController = new SafeAreaController();
 
-        Assets = AddressableBundleLoader.Instance.CreateScope();
+        Assets = AssetCache.Instance.CreateScope();
 
         // 커맨드 시스템의 코루틴 호스트 지정 및 데이터 로드 시작
         CommandSystem.OnEnterScene(this);

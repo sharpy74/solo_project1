@@ -4,7 +4,7 @@ using UnityEngine;
 public class Entitys
 {
     private Battle battleScene;
-    private AddressableBundleLoader loader;
+    private AssetCache assetCache;
     private List<BattleUnit> activeBattleUnits;
 
     private BattleUnit player;
@@ -21,7 +21,7 @@ public class Entitys
 
     public Entitys()
     {
-        loader = AddressableBundleLoader.Instance;
+        assetCache = AssetCache.Instance;
 
         ActionDataPool.Init();
         ActionParameterPool.Init();
@@ -77,7 +77,7 @@ public class Entitys
 
         for (int i = 0; i < 64; i++)
         {
-            GameObject obj = loader.Instantiate(ActionObjectKey, battleScene.EntityRoot);
+            GameObject obj = assetCache.Instantiate(ActionObjectKey, battleScene.EntityRoot);
             if (obj == null)
             {
                 return;
@@ -146,12 +146,12 @@ public class Entitys
         return unit as T;
     }
 
-    /// <returns>로드되지 않은 에셋이면 false. 오류 로그는 로더가 남긴다.</returns>
+    /// <returns>로드되지 않은 에셋이면 false. 오류 로그는 AssetCache 가 남긴다.</returns>
     private bool TryCreateBattleUnits(string assetName, int createCount)
     {
         for (int i = 0; i < createCount; i++)
         {
-            GameObject obj = loader.Instantiate(assetName, battleScene.EntityRoot);
+            GameObject obj = assetCache.Instantiate(assetName, battleScene.EntityRoot);
             if (obj == null)
             {
                 return false;
@@ -320,7 +320,7 @@ public class Entitys
         }
         else
         {
-            GameObject obj = loader.Instantiate("ActionObject", battleScene.EntityRoot);
+            GameObject obj = assetCache.Instantiate("ActionObject", battleScene.EntityRoot);
             actionObject = obj.GetComponent<ActionObject>();
             actionObject.Init();
         }

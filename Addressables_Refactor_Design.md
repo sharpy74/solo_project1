@@ -15,6 +15,7 @@
 | 1 | 로더 내부: 캐시 항목, 사용 횟수, 실패 처리 | 완료 (2026-12-24) |
 | 2 | `AssetScope`: 묶음 단위 로드, 해제, 취소 | 완료 (2026-12-24) |
 | 3 | 사용처 전환, 예전 로드 API 삭제 | 완료 (2026-12-24) |
+| 추가 | `AddressableBundleLoader` 의 이름을 `AssetCache` 로 변경 | 완료 (2026-12-24) |
 | 4 | 다운로더: 카탈로그·해시 확인, 전체 다운로드, 로드 중 다운로드 차단 | 대기 |
 | 5 | 유닛을 프레임에 나눠 생성 | 대기 |
 | 6 | 번들 빌드 확인, 문서 갱신 | 대기 |
@@ -59,14 +60,14 @@ SceneInstance.Assets      CommandSystem 의 묶음        ← 사용하는 쪽
         └──────────┬──────────┘
               AssetScope            빌린 항목 목록. Release() 로 전부 반납
                    ↓
-        AddressableBundleLoader     항목 캐시와 사용 횟수. 0 이 되면 핸들 해제
+        AssetCache     항목 캐시와 사용 횟수. 0 이 되면 핸들 해제
                    ↓
            Unity Addressables
 ```
 
 | 파일 (`Assets/Script/Addressable/`) | 내용 |
 |---|---|
-| `AddressableBundleLoader.cs` | 캐시, 조회, 인스턴스 생성과 해제 |
+| `AssetCache.cs` | 캐시, 조회, 인스턴스 생성과 해제 |
 | `AssetEntry.cs` (신규, internal) | 캐시 항목 하나 |
 | `AssetScope.cs` (신규) | 묶음. 로드, 진행률, 취소, 해제 |
 | `AssetRequest.cs` (신규) | 로드 요청 하나 (주소 또는 라벨 + 타입) |
@@ -78,7 +79,7 @@ SceneInstance.Assets      CommandSystem 의 묶음        ← 사용하는 쪽
 ### 3.1 공개 API
 
 ```csharp
-public sealed class AddressableBundleLoader : Singleton<AddressableBundleLoader>
+public sealed class AssetCache : Singleton<AssetCache>
 {
     public AssetScope CreateScope();
     public T TryGetLoadedAsset<T>(string address) where T : UnityEngine.Object;   // 없으면 null
@@ -225,7 +226,7 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 ## 5. 작업 순서
 
 ### 1단계. 로더 내부
-- `AddressableBundleLoader.cs` 를 CP949 에서 UTF-8 로 바꾼다. 내용 변경과 섞이지 않게 먼저 한다.
+- `AssetCache.cs` 를 CP949 에서 UTF-8 로 바꾼다. 내용 변경과 섞이지 않게 먼저 한다.
 - `AssetEntry`, `AssetLoadStatus`, `AssetRequest` 와 항목 캐시를 만든다.
 - 예전 API 와 캐시는 3단계까지 그대로 둔다. 이 단계에서 게임 동작은 바뀌지 않는다.
 
@@ -257,8 +258,11 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 - 미리 생성할 오브젝트를 하나라도 만들지 못하면 전투를 시작하지 않는다. 로더가 주소를 로그로 남긴다.
 - `PreSceneLoadProcess` 를 상속한 클래스는 생성자에서 `requests` 를 채운다. 에셋마다 남기던 `Load Success` 로그는 없앴다.
 - `AssetEntry` 에 `location` 을 추가했다. `Instantiate` 가 로드할 때와 같은 위치로 생성한다.
+- 3단계 뒤에 `AddressableBundleLoader` 를 `AssetCache` 로 바꿨다(사용자). 번들을 직접 다루지 않고, 로드 요청도 `AssetScope` 가 받기 때문이다. 이 문서의 "로더" 는 `AssetCache` 를 뜻한다.
 
 ### 4단계. 다운로더
+- 다운로더가 가장 먼저 `Addressables.InitializeAsync` 를 부르고 결과를 확인한다. 실패하면 `Failed` 다. 부르지 않아도 첫 요청 때 저절로 초기화되지만, 초기화가 실패해도 라벨 조회는 빈 목록으로 성공해서 원인을 알기 어렵다(2.10.3 코드로 확인, 2026-12-24).
+- `AssetScope` 의 "카탈로그를 읽지 못하면 조회 자체가 실패한다" 주석은 위와 같이 사실이 아니므로 고친다.
 - `AddressableBundleDownloader` 를 4.9 대로 다시 만든다. 클래스 이름은 유지한다.
 - 재다운로드를 막는 프로바이더를 추가하고 모든 그룹에 지정한다.
 - 로더에 준비 상태 확인과 로드 직전 용량 확인을 넣는다. `Title` 의 시작 순서를 바꾼다.
@@ -271,7 +275,7 @@ public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDow
 ### 6단계. 정리
 - `Addressable.asmdef` 의 `Utillites` 참조는 남긴다. 빼면 `Debug` 가 `UnityEngine.Debug` 로 바뀌어 릴리스에 로그가 나온다.
 - Use Existing Build 모드로 번들을 빌드해 확인한다.
-- 문서: `CLAUDE.md` 의 Addressable 과 에셋 프리로드 설명, `CommandSystem_Manual.md` 의 `Addressable` 관련 설명, `InitInstance()` 항목, 데이터 로드 실패 설명(이제 실패해도 `IsDataLoaded` 가 true 가 된다)을 고친다. `CommandSystem_Module_Design.md` 의 같은 내용도 고친다.
+- 문서: 바뀐 이름 `AssetCache` 를 반영하고, `CLAUDE.md` 의 Addressable 과 에셋 프리로드 설명, `CommandSystem_Manual.md` 의 `Addressable` 관련 설명, `InitInstance()` 항목, 데이터 로드 실패 설명(이제 실패해도 `IsDataLoaded` 가 true 가 된다)을 고친다. `CommandSystem_Module_Design.md` 의 같은 내용도 고친다.
 
 ## 6. 영향과 위험
 

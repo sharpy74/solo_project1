@@ -103,7 +103,7 @@ public class UIController : MonoBehaviour, IUIWindowOwner
         // 파기할 창이 보관함에 다시 들어가지 않도록 먼저 구독을 해제한다.
         window.Closed -= OnWindowClosed;
         window.Release();
-        AddressableBundleLoader.Instance.DestroyInstantiateObj(window.gameObject);
+        AssetCache.Instance.DestroyInstantiateObj(window.gameObject);
     }
 
     private void EnqueueRequest(UIWindowRequest request)
@@ -176,7 +176,7 @@ public class UIController : MonoBehaviour, IUIWindowOwner
     private UIWindowBase CreateOrNull(Type type)
     {
         // 런타임에 실패할 수 있는 에셋 로드 결과이므로 Assert 가 아니라 명시적으로 처리한다.
-        GameObject instance = AddressableBundleLoader.Instance.Instantiate(type.Name, uiRoot);
+        GameObject instance = AssetCache.Instance.Instantiate(type.Name, uiRoot);
         if (instance == null)
         {
             Debug.LogError($"창 생성 실패 : {type.Name}");

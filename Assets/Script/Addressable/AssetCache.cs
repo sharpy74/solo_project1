@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 /// 로드한 에셋의 캐시. 로드와 해제는 AssetScope 로 하고, 여기서는 로드된 에셋을 찾거나 인스턴스를 만든다.
 /// 캐시 항목마다 가진 묶음의 수를 세어, 마지막 묶음이 해제될 때 에셋을 해제한다.
 /// </summary>
-public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
+public class AssetCache : Singleton<AssetCache>
 {
     // 키는 주소다. 같은 주소를 다른 타입으로 로드한 항목은 AssetEntry.next 로 잇는다.
     private readonly Dictionary<string, AssetEntry> entries = new Dictionary<string, AssetEntry>(256);
@@ -29,7 +29,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
         AsyncOperationHandle<SceneInstance> handle = Addressables.LoadSceneAsync(sceneName, loadSceneMode, activeOnLoad);
         handle.Completed += (AsyncOperationHandle<SceneInstance> result) =>
         {
-            Debug.Assert(result.Status == AsyncOperationStatus.Succeeded, $"[AddressableBundleLoader] 씬 로드에 실패했습니다. sceneName: {sceneName}");
+            Debug.Assert(result.Status == AsyncOperationStatus.Succeeded, $"[AssetCache] 씬 로드에 실패했습니다. sceneName: {sceneName}");
             onFinished?.Invoke();
         };
     }
@@ -65,7 +65,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
         AssetEntry entry = FindLoadedEntryOrNull<GameObject>(address);
         if (entry == null)
         {
-            Debug.LogError($"[AddressableBundleLoader] 로드되지 않은 프리팹은 생성할 수 없습니다. address: {address}");
+            Debug.LogError($"[AssetCache] 로드되지 않은 프리팹은 생성할 수 없습니다. address: {address}");
             return null;
         }
 
@@ -73,7 +73,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
         GameObject instance = handle.WaitForCompletion();
         if (handle.Status != AsyncOperationStatus.Succeeded)
         {
-            Debug.LogError($"[AddressableBundleLoader] 인스턴스 생성에 실패했습니다. address: {address}");
+            Debug.LogError($"[AssetCache] 인스턴스 생성에 실패했습니다. address: {address}");
             Addressables.Release(handle);
             return null;
         }
@@ -168,7 +168,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
         if (entry.IsFailed)
         {
-            Debug.LogError($"[AddressableBundleLoader] 에셋 로드에 실패했습니다. address: {entry.address}, type: {entry.assetType.Name}");
+            Debug.LogError($"[AssetCache] 에셋 로드에 실패했습니다. address: {entry.address}, type: {entry.assetType.Name}");
 
             // 다음 요청이 새로 로드하도록 캐시에서 뺀다. 핸들은 가진 묶음이 모두 해제할 때 해제된다.
             if (entry.isCached)

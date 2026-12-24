@@ -14,7 +14,7 @@ public class BattleUIController
 
     public void CreateBattleUI(Action onFinished)
     {
-        //AddressableBundleLoader.Instance.InstantiateAsync("BattleUI", null, (GameObject obj)=>
+        //AssetCache.Instance.InstantiateAsync("BattleUI", null, (GameObject obj)=>
         //{
         //    Assert.IsNotNull(obj);
         //
@@ -25,6 +25,6 @@ public class BattleUIController
 
     public void OnDestroy()
     {
-        AddressableBundleLoader.Instance.DestroyInstantiateObj(uiBattle.gameObject);
+        AssetCache.Instance.DestroyInstantiateObj(uiBattle.gameObject);
     }
 }

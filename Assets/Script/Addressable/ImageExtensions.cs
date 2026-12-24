@@ -7,7 +7,7 @@ public static class ImageExtensions
     {
         Debug.Assert(!string.IsNullOrEmpty(spriteName), "spriteName is Null or Empty");
 
-        Sprite sprite = AddressableBundleLoader.Instance.TryGetLoadedAsset<Sprite>(spriteName);
+        Sprite sprite = AssetCache.Instance.TryGetLoadedAsset<Sprite>(spriteName);
 
         Debug.Assert(sprite != null, $"Sprite Can't Find Check SpriteName Name : {spriteName}");
         image.sprite = sprite;
@@ -18,7 +18,7 @@ public static class ImageExtensions
     {
         Debug.Assert(!string.IsNullOrEmpty(textureName), "textureName is Null or Empty");
 
-        Texture texture = AddressableBundleLoader.Instance.TryGetLoadedAsset<Texture>(textureName);
+        Texture texture = AssetCache.Instance.TryGetLoadedAsset<Texture>(textureName);
 
         Debug.Assert(texture != null, $"Texture Can't Find Check TextureName Name : {textureName}");
         image.texture = texture;

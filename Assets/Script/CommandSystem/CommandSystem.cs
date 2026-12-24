@@ -222,7 +222,7 @@ public static partial class CommandSystem
     {
         dataLoadState = DataLoadState.Loading;
 
-        graphDataScope = AddressableBundleLoader.Instance.CreateScope();
+        graphDataScope = AssetCache.Instance.CreateScope();
         AssetLoadStatus status = await graphDataScope.LoadLabelAsync(COMMAND_DATA_LABEL, ON_DATA_LOADED);
         if (status == AssetLoadStatus.Failed)
         {

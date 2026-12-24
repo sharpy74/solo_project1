@@ -12,16 +12,16 @@ using UnityEngine.ResourceManagement.ResourceLocations;
 /// </summary>
 public sealed class AssetScope
 {
-    private readonly AddressableBundleLoader loader;
+    private readonly AssetCache cache;
 
     // 같은 에셋을 여러 번 요청해도 묶음은 사용 횟수를 1 만 가진다.
     private readonly HashSet<AssetEntry> entries = new HashSet<AssetEntry>();
 
     public bool IsReleased { get; private set; }
 
-    internal AssetScope(AddressableBundleLoader loader)
+    internal AssetScope(AssetCache cache)
     {
-        this.loader = loader;
+        this.cache = cache;
     }
 
     /// <summary>
@@ -83,7 +83,7 @@ public sealed class AssetScope
 
         foreach (AssetEntry entry in entries)
         {
-            loader.ReleaseEntry(entry);
+            cache.ReleaseEntry(entry);
         }
         entries.Clear();
     }
@@ -156,7 +156,7 @@ public sealed class AssetScope
             }
         }
 
-        // 마지막 진행률 콜백에서 묶음을 해제할 수 있으므로 핸들은 그 전에 확인한다. 실패 로그는 로더가 이미 남겼다.
+        // 마지막 진행률 콜백에서 묶음을 해제할 수 있으므로 핸들은 그 전에 확인한다. 실패 로그는 AssetCache 가 이미 남겼다.
         for (int i = 0; i < totalCount; i++)
         {
             if (loadEntries[i].IsFailed)
@@ -203,11 +203,11 @@ public sealed class AssetScope
 
         for (int i = 0; i < locationCount; i++)
         {
-            AssetEntry entry = loader.AcquireEntry(locations[i], request);
+            AssetEntry entry = cache.AcquireEntry(locations[i], request);
             if (!entries.Add(entry))
             {
                 // 이미 이 묶음이 가진 항목이다. 방금 늘린 횟수를 되돌린다.
-                loader.ReleaseEntry(entry);
+                cache.ReleaseEntry(entry);
             }
 
             if (addedEntries.Add(entry))
