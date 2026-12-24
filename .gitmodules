@@ -1,0 +1,3 @@
+[submodule "Assets/Foundations"]
+	path = Assets/Foundations
+	url = https://github.com/sharpy74/Foundations.git
