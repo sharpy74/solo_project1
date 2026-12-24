@@ -1,6 +1,16 @@
 using System.Collections.Generic;
 
 /// <summary>차례로 띄울 창의 요청. 창 인스턴스가 아니라 "무엇을 어떤 데이터로 띄울지"를 보관한다.</summary>
+
+public enum AppearPriority
+{
+    VeryHigh,
+    High,
+    Normal,
+    Low,
+    VeryLow,
+}
+
 public abstract class UIWindowRequest
 {
     public AppearPriority Priority { get; }

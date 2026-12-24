@@ -1,5 +1,18 @@
 using UnityEngine;
 
+public enum PreLoadCondition
+{
+    LoadAsset,
+    Entitiy,
+    Length,
+}
+
+public enum PreLoadState
+{
+    NotReady,
+    Ready,
+}
+
 public abstract class SceneInstance : MonoBehaviour
 {
     public Camera MainCam { get; private set; }
