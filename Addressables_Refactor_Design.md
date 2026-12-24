@@ -1,0 +1,309 @@
+# Addressables 리팩토링 설계
+
+> 작성일: 2026-12-24 / 대상: Unity 6000.3.29f1, Addressables 2.10.3, UniTask / 브랜치: `AddressablesRefactor` / 상태: **설계 완료, 구현 전**
+
+## 0. 진행 방법
+1. 아래 표에서 첫 "대기" 단계만 진행한다. 한 번에 여러 단계를 진행하지 않는다.
+2. 단계가 끝나면 컴파일과 콘솔 오류 0 을 확인하고, 7장의 해당 검증을 한 뒤 표를 갱신한다.
+3. 커밋은 사용자가 승인한 뒤에만 한다.
+4. 이 문서와 `CLAUDE.md` 가 충돌하면 `CLAUDE.md` 가 우선이다.
+
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 사전 | `AtlasManagement` 삭제, `ImageExtensions` 분리 | 완료 (`382834df`) |
+| 사전 | XML 정보 클래스 3개 삭제 | 완료 (`ab29cdd8`) |
+| 1 | 로더 내부: 캐시 항목, 사용 횟수, 실패 처리 | 완료 (2026-12-24) |
+| 2 | `AssetScope`: 묶음 단위 로드, 해제, 취소 | 완료 (2026-12-24) |
+| 3 | 사용처 전환, 예전 로드 API 삭제 | 대기 |
+| 4 | 다운로더: 카탈로그·해시 확인, 전체 다운로드, 로드 중 다운로드 차단 | 대기 |
+| 5 | 유닛을 프레임에 나눠 생성 | 대기 |
+| 6 | 번들 빌드 확인, 문서 갱신 | 대기 |
+
+## 1. 목표
+에셋마다 **누가 빌려 갔는지**를 기록하고, 그 단위로 로드하고 해제한다.
+
+지금 구조의 문제는 다음과 같다. "실측"은 2026-12-24 에 에디터(Use Asset Database 모드)에서 재현한 것이다.
+
+| # | 문제 | 근거 | 해결 |
+|---|---|---|---|
+| 1 | 개수는 타입 없이 세고 로드는 `Sprite` 로 해서 진행률이 100% 가 되지 않는다. `IngameSprite` 라벨에 스프라이트를 넣으면 전투 로딩이 끝나지 않는다 | 실측: 스프라이트 1장에 조회 2, 로드 1 | 4.3 |
+| 2 | 로드에 실패하면 개발 빌드는 예외, 릴리스는 성공 콜백에 null. 실패한 핸들이 캐시에 남아 재시도해도 계속 실패한다 | 실측(개발 빌드), 코드(릴리스) | 4.4 |
+| 3 | 로드 중에 해제하면 단일 로드는 콜백이 그대로 오고, 라벨 로드는 `invalid operation handle` 예외로 중단된다 | 실측 | 4.5 |
+| 4 | 같은 에셋을 여러 곳이 써도 한 곳이 해제하면 모두 잃는다 | 코드 | 4.2 |
+| 5 | 캐시 키가 주소뿐이라 먼저 로드한 타입만 남는다 | 코드 | 4.1 |
+| 6 | `InstantiateAsync` 가 사실상 동기라 전투 시작 때 약 97개를 한 프레임에 만든다 | 실측: 호출이 끝나기 전에 콜백 실행 | 4.7 |
+| 7 | `UIController` 는 생성 실패 시 null 을 기대하지만, 로더는 예외(개발)나 동기 로드(릴리스)로 동작한다 | 코드 | 4.6 |
+| 8 | 다운로더가 동작하지 않고, 로드 중에 다운로드가 일어나는 것을 막지 못한다 | 코드 | 4.9 |
+| 9 | XML 정보 클래스를 쓰는 곳이 없다 | 검색 | 삭제 완료 |
+
+## 2. 결정
+
+| 대상 | 결정 | 근거 |
+|---|---|---|
+| 로드 실패 시 동작 | 오류 로그를 남기고 로딩을 중단한다. 재시도 팝업은 만들지 않는다. 다운로드 실패는 여기에 들지 않는다(4.9) | 다운로드와 검증이 끝난 뒤라 네트워크로 실패할 일이 없다 (사용자) |
+| `AddressableBundleDownloader` | **유지하고 다시 만든다.** 다운로드와 해시 확인을 모두 끝낸 뒤에만 로드하고, 로드 중에는 다운로드하지 않는다 | 로딩이 안정적이어야 한다 (사용자) |
+| XML 정보 클래스 3개 (`AddressablePath`, `AddressableAssetGroupInfo`, `AddressableAssetInfo`) | **삭제했다** | 어떤 에셋이 들어 있는지 외부 파일로 빼내려던 것인데, 해 보니 필요 없었다 (사용자) |
+| 로더의 씬 함수, `Scene` 그룹 | **그대로 둔다.** 이 작업에서 바꾸지 않는다 | 씬 등록은 제거하지 않는다 (사용자) |
+| 스프라이트 | 스프라이트마다 주소와 라벨을 붙이고, 아틀라스는 텍스처를 묶는 용도로만 쓴다 | `ObjectReference` → `SetSprite` 흐름을 그대로 쓴다 (제안) |
+| 라벨 로드의 타입 | 구체 타입만 받는다. `UnityEngine.Object` 는 Assert 로 막는다 | `Object` 로 조회하면 에디터와 빌드의 개수가 다르다 (제안) |
+| 로그 | 프로젝트의 래퍼 `Debug` 만 쓴다 | 릴리스에서 로그를 숨기려고 만든 것이다 (사용자) |
+| 인스턴스 생성 | `Addressables.InstantiateAsync` 를 계속 쓴다. `InstantiateFromCache` 는 삭제한다 | 인스턴스가 에셋을 붙잡고 있어, 씬이 언로드되기 전에 묶음을 해제해도 안전하다 (제안) |
+| `LoadLabelsData`(라벨 조합), `MaxConcurrentLoads` | 삭제한다 | 값을 넣는 곳이 없다 (제안) |
+
+로더와 `AssetScope` 는 게임 코드를 모르는 모듈로 유지한다(`Addressable` 어셈블리). 예외 처리(try/catch)는 넣지 않고, 결과는 상태 값으로 돌려준다.
+
+## 3. 구조
+
+```
+SceneInstance.Assets      CommandSystem 의 묶음        ← 사용하는 쪽
+        └──────────┬──────────┘
+              AssetScope            빌린 항목 목록. Release() 로 전부 반납
+                   ↓
+        AddressableBundleLoader     항목 캐시와 사용 횟수. 0 이 되면 핸들 해제
+                   ↓
+           Unity Addressables
+```
+
+| 파일 (`Assets/Script/Addressable/`) | 내용 |
+|---|---|
+| `AddressableBundleLoader.cs` | 캐시, 조회, 인스턴스 생성과 해제 |
+| `AssetEntry.cs` (신규, internal) | 캐시 항목 하나 |
+| `AssetScope.cs` (신규) | 묶음 |
+| `AssetLoadOperation.cs` (신규, internal) | 묶음의 로드 요청 한 번. 위치 조회, 진행률, 취소 |
+| `AssetRequest.cs` (신규) | 로드 요청 하나 (주소 또는 라벨 + 타입) |
+| `AssetLoadStatus.cs` (신규) | `Succeeded`, `Failed`, `Canceled` |
+| `AddressableBundleDownloader.cs` | 카탈로그 갱신, 전체 다운로드, 검증 (4.9) |
+| `CachedOnlyBundleProvider.cs` (신규) | 로드 중 재다운로드 차단 (4.9) |
+| `ImageExtensions.cs`, `AssetReference/ObjectReference.cs` | 그대로 |
+
+### 3.1 공개 API
+
+```csharp
+public sealed class AddressableBundleLoader : Singleton<AddressableBundleLoader>
+{
+    public AssetScope CreateScope(string name);
+    public T TryGetLoadedAsset<T>(string address) where T : UnityEngine.Object;   // 없으면 null
+    public GameObject Instantiate(string address, Transform parent);              // 로드되지 않았으면 오류 로그 + null
+    public void DestroyInstantiateObj(GameObject obj);
+}
+
+public sealed class AssetScope
+{
+    public bool IsReleased { get; }
+    public UniTask<AssetLoadStatus> LoadAsync(IReadOnlyList<AssetRequest> requests, Action<float> onProgress = null);
+    public UniTask<AssetLoadStatus> LoadLabelAsync<T>(string label, Action<T> onLoaded = null) where T : UnityEngine.Object;
+    public UniTask<AssetLoadStatus> InstantiateBatchAsync(string address, int count, int countPerFrame,
+        Transform parent, Action<string, GameObject> onCreated);
+    public void Release();
+}
+
+public readonly struct AssetRequest
+{
+    public static AssetRequest Address<T>(string address) where T : UnityEngine.Object;
+    public static AssetRequest Label<T>(string label) where T : UnityEngine.Object;
+}
+```
+
+## 4. 상세
+
+### 4.1 캐시 항목 (`AssetEntry`)
+- 가진 것: 주소, 요청한 타입, 핸들, 사용 횟수, 같은 주소의 다음 항목.
+- 사전의 키는 주소다. 같은 주소를 다른 타입으로 로드하면 `next` 로 잇는다. 조회할 때 할당이 없다.
+- `TryGetLoadedAsset<T>` 는 그 주소의 항목 중 로드가 끝났고 결과가 `T` 인 것을 돌려준다. 그래서 `Texture2D` 로 로드한 것을 `Texture` 로 찾을 수 있다.
+- 한 이미지에 `SetSprite` 와 `SetTexture` 를 모두 쓰려면 `Sprite` 와 `Texture2D` 로 **각각 로드해야 한다**. 이제 서로 덮어쓰지 않는다.
+
+### 4.2 사용 횟수
+- 사용 횟수는 그 항목을 가진 **묶음의 수**다. 한 묶음이 같은 항목을 여러 번 요청해도 1 이다.
+- 묶음을 해제하면 가진 항목의 횟수를 1 씩 줄이고, 0 이 된 항목을 캐시에서 빼고 핸들을 해제한다.
+- 개별 에셋 해제와 전체 해제(`ReleaseAllAssets`)는 두지 않는다. 다른 묶음의 에셋까지 지울 수 있어서다. 일부만 먼저 해제하고 싶으면 묶음을 나눈다.
+
+### 4.3 로드 순서
+`LoadAsync` 는 한 번 조회한 목록으로 개수도 세고 로드도 한다.
+
+1. 요청마다 `LoadResourceLocationsAsync(키, 타입)` 로 위치를 조회한다.
+2. 위치를 항목으로 바꾼다. 이미 캐시에 있으면 그것을 쓰고, 없으면 로드를 시작한다. 여러 라벨에 겹친 에셋은 하나로 센다.
+3. 전체 개수는 2번의 항목 수다. 항목이 끝날 때마다 `onProgress` 에 비율을 넘긴다. 실패한 항목도 끝난 것으로 센다.
+4. 모두 끝나면 상태를 돌려준다. 항목이 0개면 바로 `Succeeded` 다.
+
+- 핸들마다 `await` 하지 않는다. 묶음 로드 하나가 `Completed` 콜백으로 남은 수를 세고, 0 이 되면 `UniTaskCompletionSource` 를 완료한다. `ToUniTask` 는 실패를 예외로 던지므로 쓰지 않는다.
+- 이미 끝난 핸들도 `Completed` 콜백은 그 자리에서 불리지 않고 나중에 온다. 로드 도중에 완료 처리가 끼어들지 않는다.
+- `LoadLabelAsync` 의 `onLoaded` 는 전부 끝난 뒤 성공한 에셋만 라벨 순서대로 부른다.
+
+### 4.4 실패
+- 주소를 조회했는데 위치가 없으면 실패다.
+- 라벨은 비어 있어도 성공이다. `IngameSprite` 와 `CommandData` 가 지금 비어 있어, 비어 있는 것이 정상일 수 있다. 라벨 이름을 잘못 적은 경우는 구별하지 못한다.
+- 실패한 항목은 주소와 타입을 `Debug.LogError` 로 남기고 바로 캐시에서 뺀다. 다음 요청은 새로 로드한다.
+- 로그는 모두 프로젝트의 `Debug`(`Utilites/Debug.cs`)를 쓴다. `UnityEngine.Debug` 를 직접 부르지 않는다. 릴리스 빌드에서는 로그가 나오지 않으며, 이는 의도한 동작이다. 실패 여부는 로그가 아니라 반환된 상태로 판단한다.
+- 하나가 실패해도 나머지는 끝까지 로드하고 `Failed` 를 돌려준다. 실패한 에셋을 한 번에 모두 알 수 있다.
+- 성공한 에셋은 묶음이 계속 가진다. 해제는 묶음을 만든 쪽이 한다.
+
+### 4.5 로드 중 해제 (취소)
+- 진행 중인 로드는 `Canceled` 로 바로 끝나고, 그 뒤의 콜백은 무시한다. `onProgress` 와 `onLoaded` 는 더 부르지 않는다.
+- 진행 중인 핸들도 바로 해제한다. Addressables 는 로드가 끝날 때까지 작업을 스스로 붙잡고 있어 안전하다.
+- 호출한 쪽은 `Canceled` 를 받으면 아무것도 하지 않고 돌아간다.
+- 해제한 묶음은 다시 쓰지 않는다. 다시 로드를 요청하면 Assert 로 알린다.
+
+### 4.6 인스턴스 생성
+- `Instantiate` 는 로드가 끝난 `GameObject` 만 만든다. 없으면 `Debug.LogError` 를 남기고 null 을 돌려준다. 릴리스에서도 로그만 없을 뿐 똑같이 null 이다. 동기 로드로 넘어가지 않는다. `UIController` 는 고치지 않아도 의도대로 동작한다.
+- 캐시 항목의 위치로 `Addressables.InstantiateAsync` 를 부르고 `WaitForCompletion` 으로 받는다.
+- 프리팹을 `GameObject` 로 로드하는 것이 중요하다. Addressables 는 요청 타입별로 작업을 따로 캐시하므로, 지금처럼 `Object` 로 로드하면 생성할 때 미리 로드한 작업을 재사용하지 못한다.
+
+### 4.7 나눠 생성
+- `InstantiateBatchAsync` 는 프레임마다 `countPerFrame` 개를 만들고 다음 프레임으로 넘긴다. 묶음이 해제되면 멈추고 `Canceled` 를 돌려준다.
+- 초기 생성은 프레임당 8개로 시작한다(약 97개 → 13프레임). 값은 프로파일러로 확인해 조정한다.
+- **보충 생성에는 중복 방지가 필요하다.** 지금은 16개가 그 자리에서 만들어져 바로 8개를 넘지만, 나눠 만들면 보충이 끝나기 전에 `CreateBattleUnit` 이 또 불려 보충이 겹친다. `EnemySpawner` 는 한 번에 3번 부른다. 유닛 종류마다 보충 중인지 기록하고, 보충 중이면 새로 시작하지 않는다.
+- 보충이 소비를 따라가지 못해 풀이 비면 `Instantiate` 로 1개를 바로 만든다.
+
+### 4.8 사용처
+
+| 파일 | 변경 |
+|---|---|
+| `SceneInstance` | `AssetScope Assets` 를 갖는다. `PreLoad` 에서 만들고 `Release` 에서 해제한다. 순서는 지금처럼 `CommandSystem` → `UIController` → 묶음이다 |
+| `PreSceneLoadProcess` | 묶음과 `AssetRequest` 목록만 갖는다. 개수 계산과 해제 코드는 없앤다. `Succeeded` 일 때만 `onLoadEndAction` 을 부르고, `Failed` 면 오류 로그를 남기고 멈춘다 |
+| `BattleLoadProcess` | `Label<GameObject>("IngamePrefab")`, `Label<GameObject>("IngameUI")`, `Label<Sprite>("IngameSprite")` |
+| `CommandSystem` | 전용 묶음을 만들어 `LoadLabelAsync<CommandGraphData>` 로 로드한다. 이 묶음은 씬과 관계없이 유지한다. 실패하면 오류 로그를 남기고 성공한 데이터로 계속한다 |
+| `Entitys` | `Battle` 의 묶음으로 나눠 생성한다. `requestInstantiateCount` 와 `WaitUntil` 은 반환된 상태로 대신한다 |
+| `GameManager` | `InitInstance()` 호출을 지운다. 초기화할 것이 없다 |
+| `Title` | `base.PreLoad()` 보다 먼저 다운로더를 시작하고, `Ready` 가 된 뒤 전투로 넘어간다 (4단계) |
+
+`UIController`, `ActionBtn`, `SetSprite`, `SetTexture` 는 바꾸지 않는다.
+
+### 4.9 다운로드와 로드의 분리
+**원칙: 다운로드와 검증을 모두 끝낸 뒤에만 로드한다. 로드 중에는 에셋이 없더라도 다운로드하지 않는다.** (사용자)
+
+다운로더의 순서는 다음과 같다.
+
+1. 원격 카탈로그의 해시를 비교해 바뀌었으면 갱신한다(`CheckForCatalogUpdates` → `UpdateCatalogs`). 시점을 다운로더가 정하도록 Addressables 설정의 `Only update catalogs manually` 를 켠다.
+2. 카탈로그에 있는 모든 번들을 대상으로 받을 용량을 구한다. 라벨 목록은 필요 없고, 여러 라벨이 함께 쓰는 번들도 한 번만 센다.
+3. 용량을 게임에 알린다. 받을지 묻는 화면은 게임이 만든다.
+4. 전체 번들을 한 번에 받는다. 진행률은 `GetDownloadStatus` 의 바이트로 계산한다. 받은 번들은 CRC 로 확인하고, 해시를 버전으로 하여 캐시에 저장된다.
+5. 용량을 다시 구해 0 이면 모든 번들이 카탈로그의 해시와 같은 버전으로 있는 것이다. 이때만 상태를 `Ready` 로 바꾼다.
+
+이미 캐시에 있던 번들도 4번을 거친다. CRC 설정이 지금처럼 `Enabled, Including Cached` 이면 이때 함께 확인된다. 받을 용량이 0 이어도 4번을 건너뛰지 않는다.
+
+로더는 세 가지로 다운로드를 막는다.
+
+| 상황 | 처리 |
+|---|---|
+| 다운로드가 끝나기 전에 로드를 요청 | 진행 중이면 `Ready` 까지 기다린다. 시작하지 않았거나 실패했으면 `Failed` |
+| `Ready` 이후 캐시가 지워짐 | 로드 직전에 요청한 에셋의 받을 용량을 확인한다. 0 이 아니면 받지 않고 `Failed` |
+| 캐시된 번들을 읽다 실패 | Addressables 는 기본으로 캐시를 지우고 **스스로 다시 받는다**(`AssetBundleProvider.cs`). `AssetBundleProvider` 를 상속해 `ShouldRetryDownloadError` 가 로드 단계에서는 false 를 돌려주게 하고, 그룹의 프로바이더로 지정한다 |
+
+- `Ready` 이후에는 카탈로그를 갱신하지 않는다.
+- 로드 단계에서 `Failed` 가 나면 게임을 다시 시작했을 때 다운로더가 빠진 번들을 받는다.
+- 다운로드 실패는 네트워크 때문에 실제로 자주 일어난다. 로드 실패와 달리 게임이 다시 시도할 수 있게 상태로 돌려준다. 다시 시도하면 이미 받은 번들은 받지 않는다.
+- `Title` 이 다운로더를 가장 먼저 시작한다. `CommandSystem` 은 `Title` 의 `PreLoad` 에서 데이터 로드를 시작하므로, 그 전에 불러야 한다.
+- 모든 그룹이 로컬이면 받을 것이 없어 바로 `Ready` 가 된다.
+
+#### 로드 중 재다운로드 차단의 근거와 부작용 (2026-12-24 조사)
+Addressables 는 1.11.2(2020-06)부터 캐시에서 읽지 못한 번들을 캐시에서 지우고 다시 받는다(패키지 `CHANGELOG.md`). 매뉴얼에는 설명이 없다. 재정의하는 함수는 2.0.3 에서 추가된 공식 확장 지점이다.
+
+| 부작용 | 대응 |
+|---|---|
+| 온라인이면 저절로 복구되던 손상이 로딩 중단으로 드러난다 | 게임을 다시 시작하면 다운로더가 그 번들만 받는다 |
+| 일시적인 읽기 실패도 바로 `Failed` 가 된다. 캐시는 재시도를 묻기 전에 지워지므로 멀쩡한 번들도 다시 받아야 한다 | 받아들인다. 4단계에서 실제로 일어나는지 본다 |
+| 같은 함수가 네트워크 재시도(`Retry Count`)도 정한다. 항상 false 면 다운로드 단계의 재시도까지 꺼진다 | 다운로드 단계(`Preparing`)에서는 기본 동작을 따른다 |
+| 프로바이더는 그룹마다 지정한다. 빠뜨린 그룹은 기본 동작을 한다. 공용 번들(셰이더, MonoScript)은 기본 그룹의 설정을 따른다 | `Default Local Group` 을 포함해 모든 그룹에 지정하고, 검증할 때 빠진 그룹이 없는지 확인한다 |
+| 프로바이더 종류는 카탈로그에 기록된다. 이 클래스가 없는 예전 앱은 새 카탈로그를 읽지 못한다 | 첫 배포 전에 적용한다 |
+
+`Retry Count` 를 -1 로 두는 방법은 쓰지 않는다. 포럼에서 권한 방법이지만, 2.10.3 의 코드는 캐시를 읽다 실패한 경우 이 값을 보지 않고 한 번 다시 시도한다.
+
+CRC 설정은 우선 지금 값(`Enabled, Including Cached`)을 유지한다. 시작할 때 손상을 찾을 수 있지만, 로드할 때마다 번들 전체의 압축을 풀어 확인한다. Unity 매뉴얼은 저장할 때 한 번만 확인하기를 권한다. 4단계에서 로드 시간을 재서 부담이 크면 `Enabled, Excluding Cached` 로 바꾼다. 그러면 캐시의 손상은 로드할 때에야 드러난다.
+
+```csharp
+public enum ContentState { NotStarted, Preparing, Ready, Failed }
+
+public sealed class AddressableBundleDownloader : Singleton<AddressableBundleDownloader>
+{
+    public ContentState State { get; }
+    public UniTask<ContentCheckResult> CheckAsync();                                  // 성공 여부, 받을 용량
+    public UniTask<bool> DownloadAsync(Action<long, long> onProgress = null);         // 받은 바이트, 전체 바이트
+}
+```
+
+지금 다운로더에서 고치는 것: 라벨 목록이 채워지지 않아 바로 NullReference 가 난다. 다운로드 실패를 완료로 처리한다. 용량 조회에 실패하면 받을 것이 없다고 본다. `IsDone()` 이 항상 false 다. 라벨마다 용량을 더해 공유 번들이 겹쳐 세어진다.
+
+## 5. 작업 순서
+
+### 1단계. 로더 내부
+- `AddressableBundleLoader.cs` 를 CP949 에서 UTF-8 로 바꾼다. 내용 변경과 섞이지 않게 먼저 한다.
+- `AssetEntry`, `AssetLoadStatus`, `AssetRequest` 와 항목 캐시를 만든다.
+- 예전 API 와 캐시는 3단계까지 그대로 둔다. 이 단계에서 게임 동작은 바뀌지 않는다.
+
+구현 메모 (2단계에서 쓸 것)
+- `AcquireEntry` / `ReleaseEntry` / `FindLoadedAssetOrNull<T>` 는 internal 이다. `AcquireEntry` 는 부를 때마다 사용 횟수를 늘리므로, 한 묶음이 같은 항목을 한 번만 세게 하는 것은 `AssetScope` 가 한다.
+- 항목마다 완료 처리가 가장 먼저 등록되므로, 묶음의 완료 콜백이 불릴 때는 실패 로그와 캐시 제거가 끝나 있다.
+- 라벨이나 주소에 위치가 없는 경우의 실패 처리는 조회를 하는 2단계에서 넣는다.
+- 에셋을 읽다 실패하면 로더의 로그와 별도로 Addressables 도 오류 로그를 1개 남긴다.
+
+### 2단계. `AssetScope`
+- 로드, 실패, 취소, 해제를 구현한다. 아직 게임 코드는 쓰지 않으며 검증 스크립트로만 확인한다.
+- `InstantiateBatchAsync` 는 5단계에서 넣는다.
+
+구현 메모 (3단계에서 쓸 것)
+- `LoadAsync` 는 모두 캐시에 있어도 부른 자리에서 끝나지 않고 나중에 끝난다. 요청 목록이 비어 있을 때만 바로 끝난다.
+- 진행률은 빈 목록이나 빈 라벨이어도 마지막에 1 을 한 번 보낸다.
+- 묶음을 해제하면 `LoadAsync` 를 기다리던 코드가 `Release` 안에서 바로 이어진다. 그 시점에 에셋은 이미 반납되어 있다.
+- `TryGetLoadedAsset` 과 `Instantiate` 는 아직 예전 캐시를 본다. 묶음으로 로드한 에셋은 3단계 전까지 이 함수들로 찾을 수 없다.
+
+### 3단계. 사용처 전환
+- 4.8 의 `SceneInstance`, `PreSceneLoadProcess`, `BattleLoadProcess`, `CommandSystem`, `GameManager` 를 바꾼다. `Entitys` 는 호출 방식만 새 API 에 맞춘다.
+- 같은 단계에서 `TryGetLoadedAsset`, `Instantiate` 가 새 캐시를 보게 하고 예전 로드 API 와 캐시를 지운다.
+- **전투 로딩이 끝나지 않는 문제가 여기서 해결된다.** 그 전에는 `IngameSprite` 라벨에 에셋을 넣지 않는다.
+
+### 4단계. 다운로더
+- `AddressableBundleDownloader` 를 4.9 대로 다시 만든다. 클래스 이름은 유지한다.
+- 재다운로드를 막는 프로바이더를 추가하고 모든 그룹에 지정한다.
+- 로더에 준비 상태 확인과 로드 직전 용량 확인을 넣는다. `Title` 의 시작 순서를 바꾼다.
+- 그룹의 원격 경로와 카탈로그 설정은 검증할 때만 바꾸고 되돌린다. 실제 배포 주소는 따로 정한다.
+
+### 5단계. 나눠 생성
+- 시작하기 전에 전투 시작과 보충 생성에서 실제로 얼마나 끊기는지 잰다. 효과가 작으면 이 단계를 하지 않는다.
+- `Entitys` 의 초기 생성과 보충 생성을 4.7 대로 바꾼다. `Entitys.cs` 도 UTF-8 로 바꾼다.
+
+### 6단계. 정리
+- `Addressable.asmdef` 의 `Utillites` 참조는 남긴다. 빼면 `Debug` 가 `UnityEngine.Debug` 로 바뀌어 릴리스에 로그가 나온다.
+- Use Existing Build 모드로 번들을 빌드해 확인한다.
+- 문서: `CLAUDE.md` 의 Addressable 과 에셋 프리로드 설명, `CommandSystem_Manual.md` 의 `Addressable` 관련 설명과 `InitInstance()` 항목을 고친다.
+
+## 6. 영향과 위험
+
+| 위험 | 대응 |
+|---|---|
+| 로드하지 않은 에셋을 생성하던 곳이 동기 로드 대신 null 을 받는다 | 지금 생성하는 에셋(`Player`, `Golem_1`, `ActionObject`, `HUD`)은 모두 프리로드 라벨에 있다. 새 창을 추가할 때 라벨을 빠뜨리면 오류 로그로 드러난다 |
+| 전투 시작까지 걸리는 프레임이 늘어난다 | 로딩 중이라 보이지 않는다. 총 시간은 7장에서 비교한다 |
+| 묶음을 해제하지 않으면 에셋이 남는다 | 씬의 묶음은 `SceneInstance.Release` 한 곳에서 해제한다 |
+| `CommandSystem` 은 다른 프로젝트에 가져가는 모듈이다 | `Addressable` 과 함께 배포하는 구성은 그대로다. API 변경은 매뉴얼에 적는다 |
+
+## 7. 검증
+테스트 어셈블리가 없으므로 `unity-pipeline` 으로 스크립트를 실행해 확인한다. 임시 에셋과 설정 변경은 끝나면 되돌린다. **측정 전에 반드시 재컴파일한다.** 브랜치를 바꾼 뒤 에디터가 예전 코드를 돌린 적이 있다.
+
+| 단계 | 확인할 것 | 기대 결과 |
+|---|---|---|
+| 1 | 타이틀 → 전투 | 지금과 같다 |
+| 2 | 없는 주소 로드 | `Failed`, 오류 로그 1개, 예외 없음 |
+| 2 | 실패한 주소를 다시 요청 | 새로 로드를 시도한다 |
+| 2 | 로드 중 `Release` | `Canceled`, 이후 콜백 0회 |
+| 2 | 두 묶음이 같은 에셋을 로드하고 하나만 해제 | 남은 묶음에서 계속 조회된다 |
+| 2 | 같은 이미지를 `Sprite` 와 `Texture2D` 로 로드 | 둘 다 조회된다 |
+| 3 | `IngameSprite` 라벨에 스프라이트 1장을 넣고 전투 시작 | 로딩이 끝나고 진행률이 1 이다 |
+| 3 | 전투에서 나간 뒤 | 씬 묶음의 항목은 0개, `CommandData` 는 남는다 |
+| 3 | 로드하지 않은 창 열기 | 오류 로그와 null, 예외 없음 |
+| 4 | 로컬 서버에서 처음 다운로드 | 진행률이 1 에 도달하고 `Ready`, 다시 시작하면 받을 용량 0 |
+| 4 | 받는 중 서버를 끊고 다시 연결 | `Failed` 후 재시도로 `Ready`. 완료로 처리되지 않는다 |
+| 4 | 번들 하나를 바꿔 다시 배포 | 바뀐 번들만 받는다 |
+| 4 | `Ready` 후 캐시를 지우고 로드 | `Failed`, 서버로 가는 요청 0회 |
+| 4 | 캐시된 번들 파일을 손상시키고 로드 | `Failed`, 서버로 가는 요청 0회. Unity 가 요청 안에서 스스로 다시 받지 않는지도 확인한다 |
+| 4 | 모든 그룹의 프로바이더 | 빠진 그룹 없이 `CachedOnlyBundleProvider` 가 지정되어 있다 |
+| 5 | 전투 시작과 보충 생성 | 프레임당 생성 수가 상한 이하이고 보충이 겹치지 않는다 |
+| 6 | 번들 빌드 후 Use Existing Build 모드로 전투 시작 | 에디터 모드와 같다 |
+
+전투를 시작할 때 나오는 스프라이트 Assert 2개는 이미 아는 것이라 오류로 세지 않는다.
+
+## 8. 이 작업에서 하지 않는 것
+- **원격 배포 환경.** 서버 주소, 업로드 방법, 다운로드 확인 화면은 여기서 정하지 않는다.
+- **씬 등록.** `Title`, `Battle` 은 빌드 씬 목록과 Addressables 의 `Scene` 그룹에 모두 있다. 실제 전환은 씬 목록을 쓰므로 `Scene` 번들은 쓰이지 않은 채 함께 빌드된다. 지금은 그대로 두기로 했다.
+- **Sprite Packer 설정.** 지금 `Disabled` 라 아틀라스를 쓰려면 켜야 하지만, 로더와는 별개다.
+- **여러 스프라이트가 든 시트(Multiple).** 라벨이나 주소만으로는 안의 스프라이트를 모두 얻지 못한다. 낱장으로 등록한다.
+- **`ObjectReference` 의 주소 갱신.** 주소를 문자열로 저장하므로, 주소를 바꾸거나 등록을 빼면 에셋을 다시 저장할 때까지 예전 값이 남는다.
+- **리뷰에서 발견한 다른 버그.** 미리 만든 `ActionObject` 64개에 `Init()` 이 불리지 않아 풀로 돌아오지 않는 문제(`Entitys.OnCreateActionObject`), `Battle.EntityRoot` 가 항상 null 인 문제. 5단계에서 같은 코드를 만지므로 그 전에 고칠지 정한다.
