@@ -22,18 +22,18 @@ public readonly struct LoadLabelsData
 }
 
 /// <summary>
-/// Addressables ·Îµå/ÇØÁ¦ Ä³½Ã ·Î´õ.
+/// Addressables ë¡œë“œ/í•´ì œ ìºì‹œ ë¡œë”.
 ///
-/// ÀüÁ¦
-/// - Downloader ½ÃÄö½º°¡ ³¡³­ µÚ¿¡¸¸ »ç¿ëÇÑ´Ù. ·Îµå Áß ´Ù¿î·Îµå/³×Æ®¿öÅ©´Â °¡Á¤ÇÏÁö ¾Ê´Â´Ù.
-/// - ·Îµå/ÇØÁ¦ ½ÇÆĞ´Â fail-fast´Ù. ¿¹¿Ü Ã³¸®(try/catch)¿Í ½ÇÆĞ Äİ¹éÀº µÎÁö ¾Ê´Â´Ù.
-///   ½ÇÆĞÇÏ¸é UniTask/Addressables°¡ ´øÁø ¿¹¿Ü°¡ ±×´ë·Î ·Î±×·Î ³²´Â´Ù.
-/// - È£Ãâ °è¾à À§¹İ(·ÎµåÇÏÁö ¾ÊÀº Å° »ç¿ë, Å¸ÀÔ ºÒÀÏÄ¡ µî)Àº °³¹ß ºôµå¿¡¼­ AssertTrue·Î Àâ°í,
-///   ¸±¸®½º ºôµå¿¡¼­´Â °Ë»ç ÄÚµå°¡ Á¦°ÅµÈ´Ù.
+/// ì „ì œ
+/// - Downloader ì‹œí€€ìŠ¤ê°€ ëë‚œ ë’¤ì—ë§Œ ì‚¬ìš©í•œë‹¤. ë¡œë“œ ì¤‘ ë‹¤ìš´ë¡œë“œ/ë„¤íŠ¸ì›Œí¬ëŠ” ê°€ì •í•˜ì§€ ì•ŠëŠ”ë‹¤.
+/// - ë¡œë“œ/í•´ì œ ì‹¤íŒ¨ëŠ” fail-fastë‹¤. ì˜ˆì™¸ ì²˜ë¦¬(try/catch)ì™€ ì‹¤íŒ¨ ì½œë°±ì€ ë‘ì§€ ì•ŠëŠ”ë‹¤.
+///   ì‹¤íŒ¨í•˜ë©´ UniTask/Addressablesê°€ ë˜ì§„ ì˜ˆì™¸ê°€ ê·¸ëŒ€ë¡œ ë¡œê·¸ë¡œ ë‚¨ëŠ”ë‹¤.
+/// - í˜¸ì¶œ ê³„ì•½ ìœ„ë°˜(ë¡œë“œí•˜ì§€ ì•Šì€ í‚¤ ì‚¬ìš©, íƒ€ì… ë¶ˆì¼ì¹˜ ë“±)ì€ ê°œë°œ ë¹Œë“œì—ì„œ AssertTrueë¡œ ì¡ê³ ,
+///   ë¦´ë¦¬ìŠ¤ ë¹Œë“œì—ì„œëŠ” ê²€ì‚¬ ì½”ë“œê°€ ì œê±°ëœë‹¤.
 ///
-/// ±¸Çö
-/// - ·Îµå¸¦ ½ÃÀÛÇÏ´Â Áï½Ã À¯È¿ÇÑ ÇÚµéÀ» Ä³½Ã¿¡ µî·ÏÇÏ¹Ç·Î, °°Àº Å°ÀÇ µ¿½Ã ¿äÃ»Àº ÇÏ³ªÀÇ ÇÚµéÀ» °øÀ¯ÇÑ´Ù.
-/// - ¶óº§ ´ÜÀ§ ·Îµå´Â ·Îµå¸¦ ¸ÕÀú ½ÃÀÛÇØ µĞ µÚ ¼ø¼­´ë·Î ´ë±âÇÑ´Ù(±×·ì ÇÚµé, ¿¡¼Âº° ¶÷´Ù ¾øÀ½).
+/// êµ¬í˜„
+/// - ë¡œë“œë¥¼ ì‹œì‘í•˜ëŠ” ì¦‰ì‹œ ìœ íš¨í•œ í•¸ë“¤ì„ ìºì‹œì— ë“±ë¡í•˜ë¯€ë¡œ, ê°™ì€ í‚¤ì˜ ë™ì‹œ ìš”ì²­ì€ í•˜ë‚˜ì˜ í•¸ë“¤ì„ ê³µìœ í•œë‹¤.
+/// - ë¼ë²¨ ë‹¨ìœ„ ë¡œë“œëŠ” ë¡œë“œë¥¼ ë¨¼ì € ì‹œì‘í•´ ë‘” ë’¤ ìˆœì„œëŒ€ë¡œ ëŒ€ê¸°í•œë‹¤(ê·¸ë£¹ í•¸ë“¤, ì—ì…‹ë³„ ëŒë‹¤ ì—†ìŒ).
 /// </summary>
 public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 {
@@ -41,13 +41,13 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
         new Dictionary<string, AsyncOperationHandle>(256);
 
     /// <summary>
-    /// ¶óº§ ´ÜÀ§ ·Îµå¿¡¼­ µ¿½Ã¿¡ ÁøÇàÇÒ ÃÖ´ë ·Îµå ¼ö. 0 ÀÌÇÏÀÌ¸é Á¦ÇÑ ¾øÀÌ ÇÑ ¹ø¿¡ ½ÃÀÛÇÑ´Ù.
-    /// ¿¡¼Â ¼ö°¡ ¸¹Àº ¶óº§¿¡¼­ ÇÁ·¹ÀÓ ½ºÆÄÀÌÅ©°¡ ³¯ ¶§ °ªÀ» ÁÙ¿©¼­ »ç¿ëÇÑ´Ù.
+    /// ë¼ë²¨ ë‹¨ìœ„ ë¡œë“œì—ì„œ ë™ì‹œì— ì§„í–‰í•  ìµœëŒ€ ë¡œë“œ ìˆ˜. 0 ì´í•˜ì´ë©´ ì œí•œ ì—†ì´ í•œ ë²ˆì— ì‹œì‘í•œë‹¤.
+    /// ì—ì…‹ ìˆ˜ê°€ ë§ì€ ë¼ë²¨ì—ì„œ í”„ë ˆì„ ìŠ¤íŒŒì´í¬ê°€ ë‚  ë•Œ ê°’ì„ ì¤„ì—¬ì„œ ì‚¬ìš©í•œë‹¤.
     /// </summary>
     public int MaxConcurrentLoads { get; set; }
 
     /// <summary>
-    /// Ä³½Ã¸¦ ºñ¿ì°í ÃÊ±â »óÅÂ·Î µÇµ¹¸°´Ù. ¿©·¯ ¹ø È£ÃâÇØµµ ¾ÈÀüÇÏ´Ù.
+    /// ìºì‹œë¥¼ ë¹„ìš°ê³  ì´ˆê¸° ìƒíƒœë¡œ ë˜ëŒë¦°ë‹¤. ì—¬ëŸ¬ ë²ˆ í˜¸ì¶œí•´ë„ ì•ˆì „í•˜ë‹¤.
     /// </summary>
     public void InitInstance()
     {
@@ -55,18 +55,18 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
     }
 
     /// <summary>
-    /// ·Îµå°¡ ³¡³ª ¹Ù·Î »ç¿ëÇÒ ¼ö ÀÖ´Â ¿¡¼ÂÀÎÁö ¿©ºÎ. ·Îµå ÁøÇà ÁßÀÌ¸é false.
+    /// ë¡œë“œê°€ ëë‚˜ ë°”ë¡œ ì‚¬ìš©í•  ìˆ˜ ìˆëŠ” ì—ì…‹ì¸ì§€ ì—¬ë¶€. ë¡œë“œ ì§„í–‰ ì¤‘ì´ë©´ false.
     /// </summary>
     public bool IsCachedAsset(string assetName)
     {
         return TryGetCompletedHandle(assetName, out _);
     }
 
-    #region ´ÜÀÏ ¿¡¼Â ·Îµå
+    #region ë‹¨ì¼ ì—ì…‹ ë¡œë“œ
 
     /// <summary>
-    /// ÀÌ¹Ì ·Îµå°¡ ³¡³­ ¿¡¼ÂÀÌ¸é Äİ¹éÀ» Áï½Ã(µ¿±â) È£ÃâÇÏ°í, ¾Æ´Ï¸é ·Îµå ¿Ï·á ½Ã È£ÃâÇÑ´Ù.
-    /// ·Îµå ÁßÀÎ Å°¸¦ ´Ù½Ã ¿äÃ»ÇÏ¸é ±âÁ¸ ·Îµå¸¦ °øÀ¯ÇÑ´Ù.
+    /// ì´ë¯¸ ë¡œë“œê°€ ëë‚œ ì—ì…‹ì´ë©´ ì½œë°±ì„ ì¦‰ì‹œ(ë™ê¸°) í˜¸ì¶œí•˜ê³ , ì•„ë‹ˆë©´ ë¡œë“œ ì™„ë£Œ ì‹œ í˜¸ì¶œí•œë‹¤.
+    /// ë¡œë“œ ì¤‘ì¸ í‚¤ë¥¼ ë‹¤ì‹œ ìš”ì²­í•˜ë©´ ê¸°ì¡´ ë¡œë“œë¥¼ ê³µìœ í•œë‹¤.
     /// </summary>
     public void LoadAssetAsync<T>(string assetName, Action<T> successAction) where T : UnityEngine.Object
     {
@@ -89,7 +89,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
     #endregion
 
-    #region ¶óº§ ´ÜÀ§ ·Îµå
+    #region ë¼ë²¨ ë‹¨ìœ„ ë¡œë“œ
 
     public UniTask LoadSpritesAsync(string labelName, Action<Sprite> onAssetLoadEnd, Action onFinished = null)
     {
@@ -102,7 +102,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
     }
 
     /// <summary>
-    /// ¶óº§¿¡ ¼ÓÇÑ T Å¸ÀÔ ¿¡¼ÂÀ» ¸ğµÎ ·ÎµåÇÑ´Ù. onAssetLoadEnd´Â ·Îµå°¡ ³¡³­ ¼ø¼­°¡ ¾Æ´Ï¶ó ¶óº§ ³» ¼ø¼­´ë·Î È£ÃâµÈ´Ù.
+    /// ë¼ë²¨ì— ì†í•œ T íƒ€ì… ì—ì…‹ì„ ëª¨ë‘ ë¡œë“œí•œë‹¤. onAssetLoadEndëŠ” ë¡œë“œê°€ ëë‚œ ìˆœì„œê°€ ì•„ë‹ˆë¼ ë¼ë²¨ ë‚´ ìˆœì„œëŒ€ë¡œ í˜¸ì¶œëœë‹¤.
     /// </summary>
     public UniTask LoadAssetsAsync<T>(string labelName, Action<T> onAssetLoadEnd, Action onFinished = null) where T : UnityEngine.Object
     {
@@ -126,7 +126,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
         for (int i = 0; i < count; i++)
         {
-            // ÇöÀç ´ë±â À§Ä¡º¸´Ù window °³¼ö¸¸Å­ ¾Õ¼­¼­ ·Îµå¸¦ ½ÃÀÛÇØ µĞ´Ù.
+            // í˜„ì¬ ëŒ€ê¸° ìœ„ì¹˜ë³´ë‹¤ window ê°œìˆ˜ë§Œí¼ ì•ì„œì„œ ë¡œë“œë¥¼ ì‹œì‘í•´ ë‘”ë‹¤.
             while (started < count && started - i < window)
             {
                 IResourceLocation location = locations[started];
@@ -134,19 +134,19 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
                 started++;
             }
 
-            // ÀÌ¹Ì ³¡³­ ÇÚµéÀÌ¸é Áï½Ã ¿Ï·áµÇ°í, ½ÇÆĞÇÑ ÇÚµéÀÌ¸é ¿¹¿Ü°¡ ´øÁ®Áø´Ù(fail-fast).
+            // ì´ë¯¸ ëë‚œ í•¸ë“¤ì´ë©´ ì¦‰ì‹œ ì™„ë£Œë˜ê³ , ì‹¤íŒ¨í•œ í•¸ë“¤ì´ë©´ ì˜ˆì™¸ê°€ ë˜ì ¸ì§„ë‹¤(fail-fast).
             await ops[i].ToUniTask();
 
             onAssetLoadEnd?.Invoke(GetResult<T>(locations[i].PrimaryKey, ops[i]));
         }
 
-        // À§Ä¡ Á¶È¸ ÇÚµéÀº »ç¿ëÀÌ ³¡³­ µÚ, Äİ¹é È£Ãâ Àü¿¡ ÇØÁ¦ÇÑ´Ù. locations´Â ÀÌ ¾Æ·¡¿¡¼­ »ç¿ëÇÏÁö ¾Ê´Â´Ù.
+        // ìœ„ì¹˜ ì¡°íšŒ í•¸ë“¤ì€ ì‚¬ìš©ì´ ëë‚œ ë’¤, ì½œë°± í˜¸ì¶œ ì „ì— í•´ì œí•œë‹¤. locationsëŠ” ì´ ì•„ë˜ì—ì„œ ì‚¬ìš©í•˜ì§€ ì•ŠëŠ”ë‹¤.
         ReleaseHandle(locationsHandle);
 
         onFinished?.Invoke();
     }
 
-    /// <param name="type">nullÀÌ¸é Å¸ÀÔ ÇÊÅÍ ¾øÀÌ ¼¾´Ù. ½ÇÁ¦ ·Îµå¿Í °°Àº ±âÁØÀ¸·Î ¼¼·Á¸é typeof(T)¸¦ ³Ñ±ä´Ù.</param>
+    /// <param name="type">nullì´ë©´ íƒ€ì… í•„í„° ì—†ì´ ì„¼ë‹¤. ì‹¤ì œ ë¡œë“œì™€ ê°™ì€ ê¸°ì¤€ìœ¼ë¡œ ì„¸ë ¤ë©´ typeof(T)ë¥¼ ë„˜ê¸´ë‹¤.</param>
     public async UniTask<int> GetResourceLocationCount(string labelName, Type type = null)
     {
         AsyncOperationHandle<IList<IResourceLocation>> locationsHandle = RequestLocations(labelName, type);
@@ -181,14 +181,14 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
     #endregion
 
-    #region ¾À
+    #region ì”¬
 
     public void LoadSceneAsync(string sceneName, LoadSceneMode loadSceneMode = LoadSceneMode.Single, bool activeOnLoad = true, Action onFinished = null)
     {
         AsyncOperationHandle<SceneInstance> handle = Addressables.LoadSceneAsync(sceneName, loadSceneMode, activeOnLoad);
         handle.Completed += (AsyncOperationHandle<SceneInstance> result) =>
         {
-            AssertTrue(result.Status == AsyncOperationStatus.Succeeded, "¾À ·Îµå¿¡ ½ÇÆĞÇß½À´Ï´Ù.", sceneName);
+            AssertTrue(result.Status == AsyncOperationStatus.Succeeded, "ì”¬ ë¡œë“œì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤.", sceneName);
             onFinished?.Invoke();
         };
     }
@@ -197,7 +197,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
     {
         AsyncOperationHandle<SceneInstance> handle = Addressables.UnloadSceneAsync(scene);
 
-        // Äİ¹éÀÌ ¾øÀ¸¸é ¶÷´Ù/Å¬·ÎÀú ÇÒ´çÀ» ¸¸µéÁö ¾Ê±â À§ÇØ ±¸µ¶ÇÏÁö ¾Ê´Â´Ù.
+        // ì½œë°±ì´ ì—†ìœ¼ë©´ ëŒë‹¤/í´ë¡œì € í• ë‹¹ì„ ë§Œë“¤ì§€ ì•Šê¸° ìœ„í•´ êµ¬ë…í•˜ì§€ ì•ŠëŠ”ë‹¤.
         if (onFinished != null)
         {
             handle.Completed += (AsyncOperationHandle<SceneInstance> result) => onFinished.Invoke();
@@ -206,7 +206,7 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
     #endregion
 
-    #region Á¶È¸ / ÀÎ½ºÅÏ½º »ı¼º
+    #region ì¡°íšŒ / ì¸ìŠ¤í„´ìŠ¤ ìƒì„±
 
     public T TryGetLoadedAsset<T>(string assetName) where T : UnityEngine.Object
     {
@@ -214,42 +214,42 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
     }
 
     /// <summary>
-    /// ·Îµå°¡ ³¡³­ ¿¡¼Â¸¸ µ¿±â »ı¼ºÇÑ´Ù. ·ÎµåµÇÁö ¾ÊÀº Å°¸¦ ³Ñ±â¸é °³¹ß ºôµå¿¡¼­ Assert°¡ ¹ß»ıÇÑ´Ù.
-    /// (¸±¸®½º¿¡¼­´Â °Ë»ç°¡ ¾øÀ¸¹Ç·Î ÀÌ °æ¿ì ¸ŞÀÎ ½º·¹µå¿¡¼­ µ¿±â ·Îµå°¡ ÀÏ¾î³­´Ù.)
-    /// Addressables°¡ ÀÎ½ºÅÏ½º¸¦ ÃßÀûÇÏ¹Ç·Î, ÀÎ½ºÅÏ½º°¡ »ì¾Æ ÀÖ´Â µ¿¾È ReleaseLoadedAssetÀ» ¸ÕÀú È£ÃâÇØµµ
-    /// ¿¡¼ÂÀÌ ¾ğ·ÎµåµÇÁö ¾Ê´Â´Ù. ÇØÁ¦´Â DestroyInstantiateObj¸¦ »ç¿ëÇÑ´Ù.
+    /// ë¡œë“œê°€ ëë‚œ ì—ì…‹ë§Œ ë™ê¸° ìƒì„±í•œë‹¤. ë¡œë“œë˜ì§€ ì•Šì€ í‚¤ë¥¼ ë„˜ê¸°ë©´ ê°œë°œ ë¹Œë“œì—ì„œ Assertê°€ ë°œìƒí•œë‹¤.
+    /// (ë¦´ë¦¬ìŠ¤ì—ì„œëŠ” ê²€ì‚¬ê°€ ì—†ìœ¼ë¯€ë¡œ ì´ ê²½ìš° ë©”ì¸ ìŠ¤ë ˆë“œì—ì„œ ë™ê¸° ë¡œë“œê°€ ì¼ì–´ë‚œë‹¤.)
+    /// Addressablesê°€ ì¸ìŠ¤í„´ìŠ¤ë¥¼ ì¶”ì í•˜ë¯€ë¡œ, ì¸ìŠ¤í„´ìŠ¤ê°€ ì‚´ì•„ ìˆëŠ” ë™ì•ˆ ReleaseLoadedAssetì„ ë¨¼ì € í˜¸ì¶œí•´ë„
+    /// ì—ì…‹ì´ ì–¸ë¡œë“œë˜ì§€ ì•ŠëŠ”ë‹¤. í•´ì œëŠ” DestroyInstantiateObjë¥¼ ì‚¬ìš©í•œë‹¤.
     /// </summary>
     public GameObject Instantiate(string key, Transform parentTrans)
     {
-        AssertTrue(IsCachedAsset(key), "·Îµå°¡ ¿Ï·áµÇÁö ¾ÊÀº ¿¡¼ÂÀ» Instantiate Çß½À´Ï´Ù.", key);
+        AssertTrue(IsCachedAsset(key), "ë¡œë“œê°€ ì™„ë£Œë˜ì§€ ì•Šì€ ì—ì…‹ì„ Instantiate í–ˆìŠµë‹ˆë‹¤.", key);
 
         AsyncOperationHandle<GameObject> handle = Addressables.InstantiateAsync(key, parentTrans);
         GameObject result = handle.WaitForCompletion();
 
-        AssertTrue(handle.Status == AsyncOperationStatus.Succeeded, "Instantiate¿¡ ½ÇÆĞÇß½À´Ï´Ù.", key);
+        AssertTrue(handle.Status == AsyncOperationStatus.Succeeded, "Instantiateì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤.", key);
         return result;
     }
 
     /// <summary>
-    /// Ä³½ÃµÈ ÇÁ¸®ÆÕÀ» UnityEngine.Object.Instantiate·Î Á÷Á¢ »ı¼ºÇÑ´Ù. ÀÚÁÖ »ı¼º/¹İÈ¯ÇÏ´Â ¿ÀºêÁ§Æ®(Ç®¸µ µî)¿ë.
-    /// ÁÖÀÇ: Addressables°¡ ÀÎ½ºÅÏ½º¸¦ ÃßÀûÇÏÁö ¾ÊÀ¸¹Ç·Î, ÀÌ ¿ÀºêÁ§Æ®°¡ »ì¾Æ ÀÖ´Â µ¿¾È
-    /// ÇØ´ç ¿¡¼ÂÀ» ReleaseLoadedAsset/ReleaseAllAssets·Î ÇØÁ¦ÇÏ¸é ÂüÁ¶ ¸®¼Ò½º°¡ ¾ğ·ÎµåµÉ ¼ö ÀÖ´Ù.
-    /// ÇØÁ¦´Â UnityEngine.Object.Destroy(¶Ç´Â Ç® ¹İÈ¯)¸¦ »ç¿ëÇÏ°í, DestroyInstantiateObj¸¦ ¾²Áö ¾Ê´Â´Ù.
+    /// ìºì‹œëœ í”„ë¦¬íŒ¹ì„ UnityEngine.Object.Instantiateë¡œ ì§ì ‘ ìƒì„±í•œë‹¤. ìì£¼ ìƒì„±/ë°˜í™˜í•˜ëŠ” ì˜¤ë¸Œì íŠ¸(í’€ë§ ë“±)ìš©.
+    /// ì£¼ì˜: Addressablesê°€ ì¸ìŠ¤í„´ìŠ¤ë¥¼ ì¶”ì í•˜ì§€ ì•Šìœ¼ë¯€ë¡œ, ì´ ì˜¤ë¸Œì íŠ¸ê°€ ì‚´ì•„ ìˆëŠ” ë™ì•ˆ
+    /// í•´ë‹¹ ì—ì…‹ì„ ReleaseLoadedAsset/ReleaseAllAssetsë¡œ í•´ì œí•˜ë©´ ì°¸ì¡° ë¦¬ì†ŒìŠ¤ê°€ ì–¸ë¡œë“œë  ìˆ˜ ìˆë‹¤.
+    /// í•´ì œëŠ” UnityEngine.Object.Destroy(ë˜ëŠ” í’€ ë°˜í™˜)ë¥¼ ì‚¬ìš©í•˜ê³ , DestroyInstantiateObjë¥¼ ì“°ì§€ ì•ŠëŠ”ë‹¤.
     /// </summary>
     public GameObject InstantiateFromCache(string key, Transform parentTrans)
     {
         GameObject prefab = TryGetLoadedAsset<GameObject>(key);
-        AssertTrue(prefab != null, "·ÎµåµÇÁö ¾Ê¾Ò°Å³ª GameObject°¡ ¾Æ´Ñ ¿¡¼ÂÀ» InstantiateFromCache Çß½À´Ï´Ù.", key);
+        AssertTrue(prefab != null, "ë¡œë“œë˜ì§€ ì•Šì•˜ê±°ë‚˜ GameObjectê°€ ì•„ë‹Œ ì—ì…‹ì„ InstantiateFromCache í–ˆìŠµë‹ˆë‹¤.", key);
 
         return UnityEngine.Object.Instantiate(prefab, parentTrans);
     }
 
     /// <summary>
-    /// ·Îµå°¡ ³¡³­ ¿¡¼Â¸¸ ºñµ¿±â »ı¼ºÇÑ´Ù. ·ÎµåµÇÁö ¾ÊÀº Å°¸¦ ³Ñ±â¸é °³¹ß ºôµå¿¡¼­ Assert°¡ ¹ß»ıÇÑ´Ù.
+    /// ë¡œë“œê°€ ëë‚œ ì—ì…‹ë§Œ ë¹„ë™ê¸° ìƒì„±í•œë‹¤. ë¡œë“œë˜ì§€ ì•Šì€ í‚¤ë¥¼ ë„˜ê¸°ë©´ ê°œë°œ ë¹Œë“œì—ì„œ Assertê°€ ë°œìƒí•œë‹¤.
     /// </summary>
     public void InstantiateAsync(string key, Transform parentTrans, Action<string, GameObject> successAction)
     {
-        AssertTrue(IsCachedAsset(key), "·Îµå°¡ ¿Ï·áµÇÁö ¾ÊÀº ¿¡¼ÂÀ» InstantiateAsync Çß½À´Ï´Ù.", key);
+        AssertTrue(IsCachedAsset(key), "ë¡œë“œê°€ ì™„ë£Œë˜ì§€ ì•Šì€ ì—ì…‹ì„ InstantiateAsync í–ˆìŠµë‹ˆë‹¤.", key);
 
         InstantiateRoutine(key, parentTrans, successAction).Forget();
     }
@@ -261,8 +261,8 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
     }
 
     /// <summary>
-    /// Instantiate/InstantiateAsync·Î ¸¸µç ¿ÀºêÁ§Æ®¸¦ ÇØÁ¦ÇÑ´Ù.
-    /// InstantiateFromCache·Î ¸¸µç ¿ÀºêÁ§Æ®¿¡´Â »ç¿ëÇÏÁö ¸»°í UnityEngine.Object.Destroy(¶Ç´Â Ç® ¹İÈ¯)¸¦ »ç¿ëÇÑ´Ù.
+    /// Instantiate/InstantiateAsyncë¡œ ë§Œë“  ì˜¤ë¸Œì íŠ¸ë¥¼ í•´ì œí•œë‹¤.
+    /// InstantiateFromCacheë¡œ ë§Œë“  ì˜¤ë¸Œì íŠ¸ì—ëŠ” ì‚¬ìš©í•˜ì§€ ë§ê³  UnityEngine.Object.Destroy(ë˜ëŠ” í’€ ë°˜í™˜)ë¥¼ ì‚¬ìš©í•œë‹¤.
     /// </summary>
     public void DestroyInstantiateObj(GameObject obj)
     {
@@ -273,11 +273,11 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
     #endregion
 
-    #region ÇØÁ¦
+    #region í•´ì œ
 
     public void ReleaseLoadedAsset(string assetName)
     {
-        // ¶óº§ ÇØÁ¦Ã³·³ ·ÎµåµÇÁö ¾ÊÀº Å°°¡ ¼¯¿© µé¾î¿À´Â °ÍÀº Á¤»ó Èå¸§ÀÌ¹Ç·Î °¡µå¸¦ À¯ÁöÇÑ´Ù.
+        // ë¼ë²¨ í•´ì œì²˜ëŸ¼ ë¡œë“œë˜ì§€ ì•Šì€ í‚¤ê°€ ì„ì—¬ ë“¤ì–´ì˜¤ëŠ” ê²ƒì€ ì •ìƒ íë¦„ì´ë¯€ë¡œ ê°€ë“œë¥¼ ìœ ì§€í•œë‹¤.
         if (operationHandles.Remove(assetName, out AsyncOperationHandle handle))
         {
             ReleaseHandle(handle);
@@ -323,17 +323,164 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
     #endregion
 
-    #region ³»ºÎ ÇÚµé °ü¸®
+    #region í•­ëª© ìºì‹œ
+
+    // ë¦¬íŒ©í† ë§ 3ë‹¨ê³„ì—ì„œ ìœ„ì˜ operationHandles ë¥¼ ëŒ€ì‹ í•œë‹¤. ê·¸ ì „ê¹Œì§€ ê²Œì„ ì½”ë“œëŠ” ì´ ìºì‹œë¥¼ ì“°ì§€ ì•ŠëŠ”ë‹¤.
+    // í‚¤ëŠ” ì£¼ì†Œë‹¤. ê°™ì€ ì£¼ì†Œë¥¼ ë‹¤ë¥¸ íƒ€ì…ìœ¼ë¡œ ë¡œë“œí•œ í•­ëª©ì€ AssetEntry.next ë¡œ ì‡ëŠ”ë‹¤.
+    private readonly Dictionary<string, AssetEntry> entries = new Dictionary<string, AssetEntry>(256);
+
+    /// <summary>ì—ì…‹ ë¬¶ìŒì„ ë§Œë“ ë‹¤. ë§Œë“  ìª½ì´ ë‹¤ ì“´ ë’¤ Release ë¥¼ ë¶ˆëŸ¬ì•¼ í•œë‹¤.</summary>
+    /// <param name="name">ë¡œê·¸ì— í‘œì‹œí•  ì´ë¦„.</param>
+    public AssetScope CreateScope(string name)
+    {
+        return new AssetScope(this, name);
+    }
 
     /// <summary>
-    /// Ä³½Ã¿¡ ÇÚµéÀÌ ÀÖÀ¸¸é(ÁøÇà ÁßÀÌ°Å³ª ¿Ï·á) ±×°ÍÀ» µ¹·ÁÁÖ°í, ¾øÀ¸¸é ·Îµå¸¦ ½ÃÀÛÇØ Áï½Ã Ä³½Ã¿¡ µî·ÏÇÑ´Ù.
-    /// locationÀÌ nullÀÌ¸é key·Î, ¾Æ´Ï¸é locationÀ¸·Î ·ÎµåÇÑ´Ù(°°Àº Å°¿¡ Å¸ÀÔÀÌ ¿©·¯ °³ÀÏ ¶§ locationÀÌ Á¤È®ÇÏ´Ù).
+    /// í•­ëª©ì˜ ì‚¬ìš© íšŸìˆ˜ë¥¼ 1 ëŠ˜ë ¤ ëŒë ¤ì¤€ë‹¤. ìºì‹œì— ì—†ìœ¼ë©´ ë¡œë“œë¥¼ ì‹œì‘í•œë‹¤.
+    /// ë¶€ë¥¸ ìª½ì€ ë‹¤ ì“´ ë’¤ ReleaseEntry ë¥¼ í•œ ë²ˆ ë¶ˆëŸ¬ì•¼ í•œë‹¤. ë¡œë“œì— ì‹¤íŒ¨í•œ í•­ëª©ë„ ê°™ë‹¤.
+    /// </summary>
+    internal AssetEntry AcquireEntry(IResourceLocation location, in AssetRequest request)
+    {
+        string address = location.PrimaryKey;
+        AssetEntry entry = FindEntryOrNull(address, request.assetType);
+
+        // ì‹¤íŒ¨ê°€ í™•ì •ëì§€ë§Œ ì™„ë£Œ ì½œë°±ì´ ì•„ì§ ì˜¤ì§€ ì•Šì€ í•­ëª©ì€ ë‚˜ëˆ  ì“°ì§€ ì•Šê³  ìƒˆë¡œ ë¡œë“œí•œë‹¤.
+        if (entry != null && entry.IsFailed)
+        {
+            RemoveFromCache(entry);
+            entry = null;
+        }
+
+        if (entry == null)
+        {
+            entry = new AssetEntry(address, request.assetType, request.startLoad(location));
+            AddToCache(entry);
+
+            // ì´ë¯¸ ëë‚œ í•¸ë“¤ì´ì–´ë„ ì½œë°±ì€ ì´ ìë¦¬ì—ì„œ ë¶ˆë¦¬ì§€ ì•Šê³  ë‚˜ì¤‘ì— ì˜¨ë‹¤.
+            AssetEntry loadingEntry = entry;
+            entry.handle.Completed += _ => OnEntryCompleted(loadingEntry);
+        }
+
+        ++entry.useCount;
+        return entry;
+    }
+
+    /// <summary>ì‚¬ìš© íšŸìˆ˜ë¥¼ 1 ì¤„ì´ê³ , 0 ì´ ë˜ë©´ ìºì‹œì—ì„œ ë¹¼ê³  í•¸ë“¤ì„ í•´ì œí•œë‹¤. ë¡œë“œ ì¤‘ì´ì–´ë„ ë¶€ë¥¼ ìˆ˜ ìˆë‹¤.</summary>
+    internal void ReleaseEntry(AssetEntry entry)
+    {
+        Debug.Assert(entry.useCount > 0, $"ì´ë¯¸ í•´ì œëœ í•­ëª©ì…ë‹ˆë‹¤. address: {entry.address}");
+
+        --entry.useCount;
+        if (entry.useCount > 0)
+        {
+            return;
+        }
+
+        if (entry.isCached)
+        {
+            RemoveFromCache(entry);
+        }
+
+        // ë¡œë“œ ì¤‘ì¸ ì‘ì—…ì€ Addressables ê°€ ëë‚  ë•Œê¹Œì§€ ìŠ¤ìŠ¤ë¡œ ë¶™ì¡ê³  ìˆìœ¼ë¯€ë¡œ ë°”ë¡œ í•´ì œí•´ë„ ëœë‹¤.
+        Addressables.Release(entry.handle);
+    }
+
+    /// <summary>ë¡œë“œê°€ ëë‚œ í•­ëª© ì¤‘ ê²°ê³¼ê°€ T ì¸ ì—ì…‹ì„ ëŒë ¤ì¤€ë‹¤. ë¡œë“œí•˜ì§€ ì•Šì•˜ê±°ë‚˜ ë¡œë“œ ì¤‘ì´ë©´ null.</summary>
+    internal T FindLoadedAssetOrNull<T>(string address) where T : UnityEngine.Object
+    {
+        entries.TryGetValue(address, out AssetEntry entry);
+        while (entry != null)
+        {
+            if (entry.IsLoaded && entry.handle.Result is T asset)
+            {
+                return asset;
+            }
+            entry = entry.next;
+        }
+
+        return null;
+    }
+
+    private void OnEntryCompleted(AssetEntry entry)
+    {
+        // ë¡œë“œ ì¤‘ì— ëª¨ë‘ í•´ì œëœ í•­ëª©ì´ë‹¤. ê²°ê³¼ë¥¼ ê¸°ë‹¤ë¦¬ëŠ” ê³³ì´ ì—†ë‹¤.
+        if (entry.useCount == 0)
+        {
+            return;
+        }
+
+        if (entry.IsFailed)
+        {
+            Debug.LogError($"[AddressableBundleLoader] ì—ì…‹ ë¡œë“œì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤. address: {entry.address}, type: {entry.assetType.Name}");
+
+            // ë‹¤ìŒ ìš”ì²­ì´ ìƒˆë¡œ ë¡œë“œí•˜ë„ë¡ ìºì‹œì—ì„œ ëº€ë‹¤. í•¸ë“¤ì€ ê°€ì§„ ë¬¶ìŒì´ ëª¨ë‘ í•´ì œí•  ë•Œ í•´ì œëœë‹¤.
+            if (entry.isCached)
+            {
+                RemoveFromCache(entry);
+            }
+        }
+    }
+
+    private AssetEntry FindEntryOrNull(string address, Type assetType)
+    {
+        entries.TryGetValue(address, out AssetEntry entry);
+        while (entry != null && entry.assetType != assetType)
+        {
+            entry = entry.next;
+        }
+
+        return entry;
+    }
+
+    private void AddToCache(AssetEntry entry)
+    {
+        entries.TryGetValue(entry.address, out entry.next);
+        entries[entry.address] = entry;
+        entry.isCached = true;
+    }
+
+    private void RemoveFromCache(AssetEntry entry)
+    {
+        AssetEntry head = entries[entry.address];
+        if (ReferenceEquals(head, entry))
+        {
+            if (entry.next == null)
+            {
+                entries.Remove(entry.address);
+            }
+            else
+            {
+                entries[entry.address] = entry.next;
+            }
+        }
+        else
+        {
+            AssetEntry previous = head;
+            while (!ReferenceEquals(previous.next, entry))
+            {
+                previous = previous.next;
+            }
+            previous.next = entry.next;
+        }
+
+        entry.next = null;
+        entry.isCached = false;
+    }
+
+    #endregion
+
+    #region ë‚´ë¶€ í•¸ë“¤ ê´€ë¦¬
+
+    /// <summary>
+    /// ìºì‹œì— í•¸ë“¤ì´ ìˆìœ¼ë©´(ì§„í–‰ ì¤‘ì´ê±°ë‚˜ ì™„ë£Œ) ê·¸ê²ƒì„ ëŒë ¤ì£¼ê³ , ì—†ìœ¼ë©´ ë¡œë“œë¥¼ ì‹œì‘í•´ ì¦‰ì‹œ ìºì‹œì— ë“±ë¡í•œë‹¤.
+    /// locationì´ nullì´ë©´ keyë¡œ, ì•„ë‹ˆë©´ locationìœ¼ë¡œ ë¡œë“œí•œë‹¤(ê°™ì€ í‚¤ì— íƒ€ì…ì´ ì—¬ëŸ¬ ê°œì¼ ë•Œ locationì´ ì •í™•í•˜ë‹¤).
     /// </summary>
     private AsyncOperationHandle GetOrStartLoad<T>(string key, IResourceLocation location) where T : UnityEngine.Object
     {
         if (operationHandles.TryGetValue(key, out AsyncOperationHandle cached))
         {
-            AssertTrue(cached.IsValid(), "Ä³½Ã¿¡ ÀÌ¹Ì ÇØÁ¦µÈ ÇÚµéÀÌ ³²¾Æ ÀÖ½À´Ï´Ù.", key);
+            AssertTrue(cached.IsValid(), "ìºì‹œì— ì´ë¯¸ í•´ì œëœ í•¸ë“¤ì´ ë‚¨ì•„ ìˆìŠµë‹ˆë‹¤.", key);
             return cached;
         }
 
@@ -346,15 +493,15 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
     }
 
     /// <summary>
-    /// ·Îµå°¡ ³¡³­ ÇÚµéÀÇ °á°ú¸¦ T·Î µ¹·ÁÁØ´Ù. ½ÇÆĞÇß°Å³ª Å¸ÀÔÀÌ ´Ù¸£¸é °³¹ß ºôµå¿¡¼­ Assert°¡ ¹ß»ıÇÑ´Ù.
-    /// (°°Àº Å°¸¦ ´Ù¸¥ Å¸ÀÔÀ¸·Î ÀÌ¹Ì ·ÎµåÇÑ °æ¿ì Å¸ÀÔ ºÒÀÏÄ¡°¡ µÈ´Ù.)
+    /// ë¡œë“œê°€ ëë‚œ í•¸ë“¤ì˜ ê²°ê³¼ë¥¼ Të¡œ ëŒë ¤ì¤€ë‹¤. ì‹¤íŒ¨í–ˆê±°ë‚˜ íƒ€ì…ì´ ë‹¤ë¥´ë©´ ê°œë°œ ë¹Œë“œì—ì„œ Assertê°€ ë°œìƒí•œë‹¤.
+    /// (ê°™ì€ í‚¤ë¥¼ ë‹¤ë¥¸ íƒ€ì…ìœ¼ë¡œ ì´ë¯¸ ë¡œë“œí•œ ê²½ìš° íƒ€ì… ë¶ˆì¼ì¹˜ê°€ ëœë‹¤.)
     /// </summary>
     private static T GetResult<T>(string key, AsyncOperationHandle handle) where T : UnityEngine.Object
     {
-        AssertTrue(handle.Status == AsyncOperationStatus.Succeeded, "¿¡¼Â ·Îµå¿¡ ½ÇÆĞÇß½À´Ï´Ù.", key);
+        AssertTrue(handle.Status == AsyncOperationStatus.Succeeded, "ì—ì…‹ ë¡œë“œì— ì‹¤íŒ¨í–ˆìŠµë‹ˆë‹¤.", key);
 
         T asset = handle.Result as T;
-        AssertTrue(asset != null, "Ä³½ÃµÈ ¿¡¼Â Å¸ÀÔÀÌ ¿äÃ» Å¸ÀÔ°ú ´Ù¸¨´Ï´Ù.", key);
+        AssertTrue(asset != null, "ìºì‹œëœ ì—ì…‹ íƒ€ì…ì´ ìš”ì²­ íƒ€ì…ê³¼ ë‹¤ë¦…ë‹ˆë‹¤.", key);
         return asset;
     }
 
@@ -367,15 +514,15 @@ public class AddressableBundleLoader : Singleton<AddressableBundleLoader>
 
     private static void ReleaseHandle(AsyncOperationHandle handle)
     {
-        AssertTrue(handle.IsValid(), "ÀÌ¹Ì ÇØÁ¦µÇ¾ú°Å³ª À¯È¿ÇÏÁö ¾ÊÀº ÇÚµéÀ» ÇØÁ¦ÇÏ·Á°í Çß½À´Ï´Ù.");
+        AssertTrue(handle.IsValid(), "ì´ë¯¸ í•´ì œë˜ì—ˆê±°ë‚˜ ìœ íš¨í•˜ì§€ ì•Šì€ í•¸ë“¤ì„ í•´ì œí•˜ë ¤ê³  í–ˆìŠµë‹ˆë‹¤.");
 
         Addressables.Release(handle);
     }
 
     /// <summary>
-    /// °³¹ß ºôµå(UNITY_ASSERTIONS)¿¡¼­¸¸ È£ÃâµÇ´Â Assert. ¸±¸®½º¿¡¼­´Â È£Ãâ°ú ÀÎÀÚ Æò°¡°¡ ¸ğµÎ Á¦°ÅµÈ´Ù.
-    /// ¸Ş½ÃÁö ¹®ÀÚ¿­Àº Á¶°ÇÀÌ ±úÁ³À» ¶§¸¸ ¸¸µé±â ¶§¹®¿¡ °³¹ß ºôµå¿¡¼­µµ Åë°ú ½Ã ÇÒ´çÀÌ ¾ø´Ù.
-    /// ÀÎÀÚ¿¡´Â ºÎÀÛ¿ëÀÌ ÀÖ´Â ½ÄÀ» ³ÖÁö ¾Ê´Â´Ù.
+    /// ê°œë°œ ë¹Œë“œ(UNITY_ASSERTIONS)ì—ì„œë§Œ í˜¸ì¶œë˜ëŠ” Assert. ë¦´ë¦¬ìŠ¤ì—ì„œëŠ” í˜¸ì¶œê³¼ ì¸ì í‰ê°€ê°€ ëª¨ë‘ ì œê±°ëœë‹¤.
+    /// ë©”ì‹œì§€ ë¬¸ìì—´ì€ ì¡°ê±´ì´ ê¹¨ì¡Œì„ ë•Œë§Œ ë§Œë“¤ê¸° ë•Œë¬¸ì— ê°œë°œ ë¹Œë“œì—ì„œë„ í†µê³¼ ì‹œ í• ë‹¹ì´ ì—†ë‹¤.
+    /// ì¸ìì—ëŠ” ë¶€ì‘ìš©ì´ ìˆëŠ” ì‹ì„ ë„£ì§€ ì•ŠëŠ”ë‹¤.
     /// </summary>
     [System.Diagnostics.Conditional("UNITY_ASSERTIONS")]
     private static void AssertTrue(bool condition, string message, string key = null)
