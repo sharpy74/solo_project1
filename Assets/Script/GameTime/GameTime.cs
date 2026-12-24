@@ -2,7 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-public static class GameTime
+public static partial class GameTime
 {
     public static float GameSpeed { get; private set; }
 

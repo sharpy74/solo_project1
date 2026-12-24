@@ -1,18 +1,5 @@
 using UnityEngine;
 
-public enum PreLoadCondition
-{
-    LoadAsset,
-    Entitiy,
-    Length,
-}
-
-public enum PreLoadState
-{
-    NotReady,
-    Ready,
-}
-
 public abstract class SceneInstance : MonoBehaviour
 {
     public Camera MainCam { get; private set; }
@@ -21,14 +8,10 @@ public abstract class SceneInstance : MonoBehaviour
     public UIController UIController { get; private set; }
     public SafeAreaController SafeAreaController { get; private set; }
 
-    /// <summary>이 씬에서 쓰는 에셋의 묶음. 씬을 나갈 때 해제한다.</summary>
-    public AssetScope Assets { get; private set; }
+    /// <summary>씬을 시작하기 전에 에셋을 로드한다. 미리 로드할 에셋이 없는 씬은 만들지 않으므로 null 일 수 있다.</summary>
+    protected SceneAssetLoader assetLoader;
 
-    protected PreSceneLoadProcess loadProcess;
-
-    protected PreLoadState[] preLoadConditions = new PreLoadState[(int)PreLoadCondition.Length];
-
-    /// <summary>모든 PreLoadCondition 이 준비되어 OnStart 가 끝났는지.</summary>
+    /// <summary>씬 시작 준비가 끝나 OnStart 까지 실행했는지.</summary>
     public bool IsStarted { get; private set; }
 
     public virtual void PreLoad()
@@ -41,29 +24,14 @@ public abstract class SceneInstance : MonoBehaviour
 
         SafeAreaController = new SafeAreaController();
 
-        Assets = AssetCache.Instance.CreateScope();
-
         // 커맨드 시스템의 코루틴 호스트 지정 및 데이터 로드 시작
         CommandSystem.OnEnterScene(this);
     }
 
-    protected virtual void OnStart()
+    protected abstract void OnStart();
+
+    protected virtual void OnPreLoaded()
     {
-    }
-
-    public void SetPreLoadState(PreLoadCondition condition)
-    {
-        preLoadConditions[(int)condition] = PreLoadState.Ready;
-
-        int loopCount = (int)PreLoadCondition.Length;
-        for (int i = 0; i < loopCount; i++)
-        {
-            if (preLoadConditions[i] == PreLoadState.NotReady)
-            {
-                return;
-            }
-        }
-
         OnStart();
 
         IsStarted = true;
@@ -85,6 +53,9 @@ public abstract class SceneInstance : MonoBehaviour
 
         UIController.Release();
 
-        Assets.Release();
+        if (assetLoader != null)
+        {
+            assetLoader.Release();
+        }
     }
 }
