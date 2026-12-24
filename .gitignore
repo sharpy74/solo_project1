@@ -66,3 +66,5 @@ crashlytics-build.properties
 Library
 obj/Debug
 Claude_Log
+Assets/Script/CommandSystem_Impl
+Assets/Script/CommandSystem_Impl.meta
