@@ -41,7 +41,7 @@ There are no test assemblies yet (`com.unity.test-framework` is installed but un
 Paths below are relative to `Assets/Foundations/Script/`.
 
 ### Scene lifecycle (GameManager → SceneInstance)
-- `GameManager` (`ManagerWithMono`, DontDestroyOnLoad) hooks `SceneManager.activeSceneChanged`. The `Title` scene contains one.
+- `GameManager` (a plain `MonoBehaviour`, DontDestroyOnLoad) must be placed in the first scene. `GameManager.Instance` only finds it and never creates one: if it is missing, it asserts (and returns null in release builds). It hooks `SceneManager.activeSceneChanged`. The `Title` scene contains one.
 - Change scenes only with `GameManager.LoadScene`. It releases the current `SceneInstance` (UI, loaded assets) before the old scene unloads, because a Single load destroys the old scene before `activeSceneChanged` fires. Calling `SceneManager.LoadScene` directly trips an assert.
 - When a scene changes, it **reflects the scene name to a C# type** (`System.Type.GetType(sceneName)`) and creates a GameObject with that `SceneInstance` subclass. Every scene needs a subclass with exactly the same name, in `Assembly-CSharp` (no asmdef) and the global namespace. This project has no `Title` class at the moment, so entering Play Mode trips an assert.
 - `SceneInstance.PreLoad()` finds the `"UI"` GameObject (`UIController`, from `UI.prefab`), sets up the cameras and safe area, and calls `CommandSystem.OnEnterScene`. The scene must contain that object.
@@ -50,7 +50,7 @@ Paths below are relative to `Assets/Foundations/Script/`.
   - Without assets: leave `assetLoader` null and call `OnPreLoaded()` at the end of `PreLoad()`.
 - `SceneAssetLoader` owns its `AssetScope`; `SceneInstance.Release()` releases it.
 - The first scene must prepare content before `base.PreLoad()`: `AddressableBundleDownloader` `CheckAsync()` → `DownloadAsync()`. **All downloading finishes there.** Code that loads assets must run after it and must not check or wait for the downloader.
-- Managers: `Manager<T>`, `ManagerWithMono<T>`, `UpdateableManager<T>` and `UpdateableManagerWithMono<T>` in `Manager/IManager.cs`. Each registers itself with `GameManager` in `Init()`.
+- Managers: `Manager<T>`, `UpdateableManager<T>` and `UpdateableManagerWithMono<T>` in `Manager/IManager.cs`. Each registers itself with `GameManager` in `Init()`; `GameManager` calls `OnUpdate()` on the updateable ones every frame and `ClearData()` on all of them. `GameManager` itself is not a manager.
 
 ### UI (UIController → UIWindowBase)
 - Code is in `UIBase/`. A window derives from `UIWindowBase`, or `UIWindowBase<TParam>` when it is opened with data. Its prefab root needs `Canvas`, `CanvasGroup` and a `SafeArea` (all asserted in `Initialize`); `GraphicRaycaster` and a `UIWindowTransition` are optional. The Addressables address must equal the class name.
