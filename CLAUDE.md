@@ -23,7 +23,7 @@ There are no test assemblies yet (`com.unity.test-framework` is installed but un
 | `Assets/Scenes/Title.unity` | The only scene, and the only one in the build list |
 | `Claude_Log/` | Design documents (`Design/`), manuals (`Manual/`) and daily logs. Git-ignored, so only on the working PC |
 
-- Assemblies: `Addressable`, `CommandSystem`, `CommandSystem.Editor`, `Singleton`, `Utillites` (spelled that way, folder `Utilites`) and `EditorUtillity` have asmdefs and can't reference `Assembly-CSharp` types. The other modules (`Collections`, `GameTime`, `Manager`, `Scene`, `UIBase`) compile into `Assembly-CSharp`. Code is in the global namespace.
+- Assemblies: `Addressable`, `Collections`, `CommandSystem`, `CommandSystem.Editor`, `Singleton`, `Utillites` (spelled that way, folder `Utilites`) and `EditorUtillity` have asmdefs and can't reference `Assembly-CSharp` types. The other modules (`GameTime`, `Manager`, `Scene`, `UIBase`) compile into `Assembly-CSharp`. Code is in the global namespace.
 - Logging goes through the project's own `Debug` class (`Utilites/Debug.cs`), which is compiled out of release builds. Never call `UnityEngine.Debug`.
 - Documents in `Claude_Log/` written before 2026-12-25 use old paths: `Assets/Script/<module>` is now `Assets/Foundations/Script/<module>`.
 
