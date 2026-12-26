@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bbb281ee3bf0b054c82ac2347e9e782c, type: 3}
+  m_Name: CommonAtlas
+  m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
+  m_GroupName: CommonAtlas
+  m_GUID: 9f46d153e90183448b24230bb9a2b1c3
+  m_SerializeEntries:
+  - m_GUID: df11c1409b5cd7143b8d5d27775b21b3
+    m_Address: Assets/AddressablesResources/Atlas
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - CommonAtlas
+    FlaggedDuringContentUpdateRestriction: 0
+  m_ReadOnly: 0
+  m_Settings: {fileID: 11400000, guid: 9e0da4cb01b882740b8c086964429468, type: 2}
+  m_SchemaSet:
+    m_Schemas:
+    - {fileID: 11400000, guid: 5deaca679df52cd4dae3547e1829ce71, type: 2}
+    - {fileID: 11400000, guid: d4308ca669ab5144cb6628c9f2241263, type: 2}
