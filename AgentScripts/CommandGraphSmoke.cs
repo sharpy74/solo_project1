@@ -276,8 +276,9 @@ public static class CommandGraphSmoke
     /// <summary>실제 로드 함수를 실행해 로드를 끝낸다. 보관된 요청도 여기서 처리된다.</summary>
     private static async Task FinishDataLoad()
     {
-        typeof(CommandSystem).GetMethod("LoadGraphDatasAsync", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
-        await WaitUntil(() => CommandSystem.IsDataLoaded, 5.0f);
+        FieldInfo field = typeof(CommandSystem).GetField("dataLoadState", BindingFlags.Static | BindingFlags.NonPublic);
+        field.SetValue(null, Enum.Parse(field.FieldType, "NotLoaded"));
+        await CommandSystem.LoadGraphDatasAsync();
         await Task.Delay(50);
     }
 
