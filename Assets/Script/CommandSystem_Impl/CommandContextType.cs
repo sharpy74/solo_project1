@@ -8,6 +8,7 @@ public enum CommandContextType
     Join,
     End,
     Start,
+    WaitCondition,
 
     // 프로젝트 값: 아래에 추가한다.
 }
