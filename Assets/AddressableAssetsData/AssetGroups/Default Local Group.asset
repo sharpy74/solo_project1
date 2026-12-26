@@ -14,7 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_GroupName: Default Local Group
   m_GUID: b9bb5b78b67bff94eab33f6cc8f935d1
-  m_SerializeEntries: []
+  m_SerializeEntries:
+  - m_GUID: 6ff510b368501c147a8af43408720cc4
+    m_Address: Raon
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   m_ReadOnly: 0
   m_Settings: {fileID: 11400000, guid: 9e0da4cb01b882740b8c086964429468, type: 2}
   m_SchemaSet:

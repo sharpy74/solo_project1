@@ -5,6 +5,7 @@ public class Entitys
 {
     private AssetCache assetCache;
     private List<BattleUnit> activeBattleUnits;
+    private BattleUnit player;
 
     private Dictionary<string, List<BattleUnit>> units;
 
@@ -53,7 +54,7 @@ public class Entitys
         this.entityRoot = entityRoot;
     }
 
-    /// <summary>ÀüÅõ¿¡ ¾µ ¿ÀºêÁ§Æ®¸¦ ¹Ì¸® »ı¼ºÇÑ´Ù. ÇÏ³ª¶óµµ »ı¼ºÇÏÁö ¸øÇÏ¸é ÀüÅõ¸¦ ½ÃÀÛÇÏÁö ¾Ê´Â´Ù.</summary>
+    /// <summary>ì „íˆ¬ì— ì“¸ ì˜¤ë¸Œì íŠ¸ë¥¼ ë¯¸ë¦¬ ìƒì„±í•œë‹¤. í•˜ë‚˜ë¼ë„ ìƒì„±í•˜ì§€ ëª»í•˜ë©´ ì „íˆ¬ë¥¼ ì‹œì‘í•˜ì§€ ì•ŠëŠ”ë‹¤.</summary>
     public void Initialize()
     {
     }
@@ -85,9 +86,23 @@ public class Entitys
     }
 
     #region BattleUnit
+    /// <summary>í”Œë ˆì´ì–´ë¥¼ ìƒì„±í•˜ê³  ê°±ì‹  ëŒ€ìƒì— ë„£ëŠ”ë‹¤.</summary>
+    /// <returns>ë¡œë“œë˜ì§€ ì•Šì€ ì—ì…‹ì´ë©´ false. ì˜¤ë¥˜ ë¡œê·¸ëŠ” AssetCache ê°€ ë‚¨ê¸´ë‹¤.</returns>
+    public bool TryCreatePlayer(string assetName)
+    {
+        if (!TryCreateBattleUnits(assetName, 1))
+        {
+            return false;
+        }
+
+        activeBattleUnits.Add(player);
+        player.OnStart();
+        return true;
+    }
+
     /// <summary>
-    /// °ÔÀÓ ³»¿¡¼­ »ç¿ëÇÒ µ¥ÀÌÅÍ´Â ¹Ì¸® »ı¼ºÇÏ°í µé¾î°¡°Ô Àû¿ë
-    /// °¡´ÉÇÑ async·Î ÀÎÇÑ ÀÏºÎ µ¥ÀÌÅÍ°¡ ¾Èº¸ÀÌ´Â °æ¿ì ÀÚÃ¼¸¦ ¾Æ¿¹ ¾ø¾Ö·Á¸é ÀÌ·¯ÇÑ ¹æ¹ıÀÌ ÁÁ¾Æº¸ÀÓ..
+    /// ê²Œì„ ë‚´ì—ì„œ ì‚¬ìš©í•  ë°ì´í„°ëŠ” ë¯¸ë¦¬ ìƒì„±í•˜ê³  ë“¤ì–´ê°€ê²Œ ì ìš©
+    /// ê°€ëŠ¥í•œ asyncë¡œ ì¸í•œ ì¼ë¶€ ë°ì´í„°ê°€ ì•ˆë³´ì´ëŠ” ê²½ìš° ìì²´ë¥¼ ì•„ì˜ˆ ì—†ì• ë ¤ë©´ ì´ëŸ¬í•œ ë°©ë²•ì´ ì¢‹ì•„ë³´ì„..
     /// </summary>
     /// <typeparam name="T"></typeparam>
     /// <param name="assetName"></param>
@@ -113,7 +128,7 @@ public class Entitys
         return unit as T;
     }
 
-    /// <returns>·ÎµåµÇÁö ¾ÊÀº ¿¡¼ÂÀÌ¸é false. ¿À·ù ·Î±×´Â AssetCache °¡ ³²±ä´Ù.</returns>
+    /// <returns>ë¡œë“œë˜ì§€ ì•Šì€ ì—ì…‹ì´ë©´ false. ì˜¤ë¥˜ ë¡œê·¸ëŠ” AssetCache ê°€ ë‚¨ê¸´ë‹¤.</returns>
     private bool TryCreateBattleUnits(string assetName, int createCount)
     {
         for (int i = 0; i < createCount; i++)
@@ -138,7 +153,7 @@ public class Entitys
         switch (unit.Type)
         {
             case BattleUnitType.Player:
-
+                player = unit;
                 break;
             case BattleUnitType.Enemy:
                 if (!this.units.TryGetValue(key, out units))
@@ -164,7 +179,7 @@ public class Entitys
         switch (type)
         {
             case BattleUnitType.Player:
-                return null;
+                return player;
 
             case BattleUnitType.Length:
                 return null;

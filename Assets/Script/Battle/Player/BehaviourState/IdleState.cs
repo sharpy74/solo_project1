@@ -23,6 +23,7 @@ namespace PlayerState
         public override void OnUpdate(float deltaTime)
         {
             ownerBase.UpdateActionDatas(deltaTime);
+            player.UpdateMoveAnimation(deltaTime);
         }
 
         public override void OnFixedUpdate(float fixedDeltaTime)

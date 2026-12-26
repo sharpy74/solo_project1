@@ -3,7 +3,7 @@
 --- !u!162 &1
 EditorUserSettings:
   m_ObjectHideFlags: 0
-  serializedVersion: 4
+  serializedVersion: 5
   m_ConfigSettings:
     GraphicsSettingsInspector_UserSettings:
       value: 18134705175a055722080a3115371d4a0d55006876786860616b0471b8b56068acb72ba5a52a362c3c0ee63201181433fe3e101bf3250b06144ca74c24f1190708e016c213c61a52f91c12cac80fd8edd298e1e4d1fde2cacddeacbcc1fee7eef0e3b6faa69af9ceaeaaec81a6d2c2c8c8c4b2e5dfd5ccd3f8cf
@@ -32,6 +32,18 @@ EditorUserSettings:
     RecentlyUsedSceneGuid-5:
       value: 51500d5604025b5d0f0f0d27427a0f441315497a7a7d7e697a7f1f61bbb26c6b
       flags: 0
+    RecentlyUsedSceneGuid-6:
+      value: 050451055d505e0d5b5c087b14725944464e1e722d79276528794436b3b93761
+      flags: 0
+    RecentlyUsedSceneGuid-7:
+      value: 5157575f53560d59540c0a76127a0f4413151d287f2d7633742c4d32bbb46661
+      flags: 0
+    RecentlyUsedSceneGuid-8:
+      value: 5508525301545e085b595474457b0b44444f49727c7e76692e704c31e7b7616f
+      flags: 0
+    RecentlyUsedSceneGuid-9:
+      value: 0200065f0000085a55570a7740260a4414161c2b752d27322c7c4e63b2e1353c
+      flags: 0
     vcSharedLogLevel:
       value: 0d5e400f0650
       flags: 0
@@ -52,3 +64,4 @@ EditorUserSettings:
   m_VCScanLocalPackagesOnConnect: 1
   m_ArtifactGarbageCollection: 1
   m_CompressAssetsOnImport: 1
+  m_VCAutoRevertUnchangedFiles: 0

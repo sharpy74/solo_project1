@@ -10,12 +10,19 @@ public class Player : BattleUnit
     [SerializeField] private PlayerStatusStat _stat;
     [SerializeField] private float _hitApplyDotValue;
 
+    // Animator 의 Speed 는 0~1 비율이 아니라 실제 속도(m/s)다. 블렌드 트리의 임계값이 클립의 실제 속도로 되어 있다.
+    private static readonly int SpeedHash = Animator.StringToHash("Speed");
+    private const float SpeedDampTime = 0.1f;
+
     public override BattleUnitType Type => BattleUnitType.Player;
 
 
     private Vector3 moveDirection;
     private float moveIntensity;
     public override float AccelerationRatio => moveIntensity;
+
+    /// <summary>전장에 나와 있는지. 교대로 퇴장한 플레이어는 파괴하지 않고 숨겨 둔다.</summary>
+    public bool IsOnField => gameObject.activeSelf;
 
     private Action<BaseActionData> onActionEnd;
 
@@ -66,12 +73,26 @@ public class Player : BattleUnit
     public override void OnUpdate(float deltaTime)
     {
         base.OnUpdate(deltaTime);
+
+        if (!IsOnField)
+        {
+            // 대기 중에도 상태이상 시간과 쿨타임은 흐른다. 이동과 애니메이션은 갱신하지 않는다.
+            UpdateActionDatas(deltaTime);
+            return;
+        }
+
         BehaviourController.OnUpdate(deltaTime);
     }
 
     public override void OnFixedUpdate(float fixedDeltaTime)
     {
         base.OnFixedUpdate(fixedDeltaTime);
+
+        if (!IsOnField)
+        {
+            return;
+        }
+
         BehaviourController.OnFixedUpdate(fixedDeltaTime);
     }
 
@@ -116,6 +137,19 @@ public class Player : BattleUnit
         }
     }
 
+    /// <summary>지정한 위치로 전장에 나온다.</summary>
+    public void EnterField(Vector3 position, Quaternion rotation)
+    {
+        transform.SetPositionAndRotation(position, rotation);
+        gameObject.SetActive(true);
+    }
+
+    /// <summary>전장에서 퇴장해 대기한다. 체력과 상태이상은 그대로 유지된다.</summary>
+    public void ExitField()
+    {
+        gameObject.SetActive(false);
+    }
+
     public void SetMoveDirection(Vector3 direction, float intensity)
     {
         moveDirection = direction;
@@ -137,6 +171,12 @@ public class Player : BattleUnit
 
         Vector3 moveStep = transform.forward * Status.StatusAttributes.MoveSpeed * moveIntensity;
         rigidBody.linearVelocity = moveStep;
+    }
+
+    /// <summary>현재 이동 속도에 맞춰 Idle, Walk 애니메이션을 섞는다.</summary>
+    public void UpdateMoveAnimation(float deltaTime)
+    {
+        animator.SetFloat(SpeedHash, Status.StatusAttributes.MoveSpeed * moveIntensity, SpeedDampTime, deltaTime);
     }
 
     public override bool TryExecuteAction(BaseActionData actionData)

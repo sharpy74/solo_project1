@@ -1,8 +1,10 @@
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 
 public class Battle : SceneInstance
 {
     public Entitys Entity { get; private set; }
+    public BattleTeam Team { get; private set; }
     private Transform entityRoot;
 
     public override void PreLoad()
@@ -13,10 +15,12 @@ public class Battle : SceneInstance
         Debug.Assert(entityRoot != null);
         Entity = new Entitys(entityRoot);
 
-        assetLoader = new BattleSceneAssetLoader(OnPreLoaded);
-        //assetLoader.LoadAssets().Forget();
+        Team = new BattleTeam(MainCam.GetComponent<BattleCamera>());
 
-        //CommandSystem.OnEnterScene(this);
+        assetLoader = new BattleSceneAssetLoader(OnPreLoaded);
+        assetLoader.LoadAssets().Forget();
+
+        CommandSystem.OnEnterScene(this);
     }
 
     protected override void OnPreLoaded()
@@ -28,6 +32,7 @@ public class Battle : SceneInstance
 
     protected override void OnStart()
     {
+        GameTime.SetGameSpeed(1.0f);
     }
 
     protected override void Update()
@@ -35,6 +40,7 @@ public class Battle : SceneInstance
         base.Update();
         float deltaTime = Time.deltaTime * GameTime.GameSpeed;
 
+        Team.OnUpdate();
         Entity.OnUpdate(deltaTime);
     }
 
@@ -49,6 +55,7 @@ public class Battle : SceneInstance
     public override void Release()
     {
         CommandSystem.OnExitScene();
+        Team.Release();
 
         base.Release();
     }
