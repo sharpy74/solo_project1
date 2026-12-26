@@ -20,7 +20,7 @@ There are no test assemblies yet (`com.unity.test-framework` is installed but un
 |---|---|
 | `Assets/Foundations/` | The submodule. `Script/` has the modules, `FoundationResources/` has `UI.prefab`, `README.md` explains installation (Korean) |
 | `Assets/Script/CommandSystem_Impl/` | This project's own part of `CommandSystem`: two enums and an `.asmref` |
-| `Assets/Scenes/Title.unity` | The only scene, and the only one in the build list |
+| `Assets/Scenes/` | `Initial` → `Title` → `Battle`, in build list order. Each scene has a `SceneInstance` subclass of the same name in `Assets/Script/Scene/` |
 | `Claude_Log/` | Design documents (`Design/`), manuals (`Manual/`) and daily logs. Git-ignored, so only on the working PC |
 
 - Assemblies: `Addressable`, `Collections`, `CommandSystem`, `CommandSystem.Editor`, `Singleton`, `Utillites` (spelled that way, folder `Utilites`) and `EditorUtillity` have asmdefs and can't reference `Assembly-CSharp` types. The other modules (`GameTime`, `Manager`, `Scene`, `UIBase`) compile into `Assembly-CSharp`. Code is in the global namespace.
@@ -41,9 +41,9 @@ There are no test assemblies yet (`com.unity.test-framework` is installed but un
 Paths below are relative to `Assets/Foundations/Script/`.
 
 ### Scene lifecycle (GameManager → SceneInstance)
-- `GameManager` (a plain `MonoBehaviour`, DontDestroyOnLoad) must be placed in the first scene. `GameManager.Instance` only finds it and never creates one: if it is missing, it asserts (and returns null in release builds). It hooks `SceneManager.activeSceneChanged`. The `Title` scene contains one.
+- `GameManager` (a plain `MonoBehaviour`, DontDestroyOnLoad) must be placed in the first scene. `GameManager.Instance` only finds it and never creates one: if it is missing, it asserts (and returns null in release builds). It hooks `SceneManager.activeSceneChanged`. The `Initial` scene contains one, so start Play Mode from there.
 - Change scenes only with `GameManager.LoadScene`. It releases the current `SceneInstance` (UI, loaded assets) before the old scene unloads, because a Single load destroys the old scene before `activeSceneChanged` fires. Calling `SceneManager.LoadScene` directly trips an assert.
-- When a scene changes, it **reflects the scene name to a C# type** (`System.Type.GetType(sceneName)`) and creates a GameObject with that `SceneInstance` subclass. Every scene needs a subclass with exactly the same name, in `Assembly-CSharp` (no asmdef) and the global namespace. This project has no `Title` class at the moment, so entering Play Mode trips an assert.
+- When a scene changes, it **reflects the scene name to a C# type** (`System.Type.GetType(sceneName)`) and creates a GameObject with that `SceneInstance` subclass. Every scene needs a subclass with exactly the same name, in `Assembly-CSharp` (no asmdef) and the global namespace.
 - `SceneInstance.PreLoad()` finds the `"UI"` GameObject (`UIController`, from `UI.prefab`) and sets up the cameras and safe area. The scene must contain that object. `SceneInstance` does not call `CommandSystem`: a project that uses it calls `CommandSystem.OnEnterScene`, `NotifySceneStarted` and `OnExitScene` itself.
 - `OnStart()` runs only when the subclass gets `OnPreLoaded()` called:
   - With assets to preload: create a `SceneAssetLoader` subclass in `PreLoad()`, assign it to `assetLoader`, pass `OnPreLoaded` as its callback and call `LoadAssets()`. The subclass fills `requests` with `AssetRequest`s in its constructor. On failure it logs an error and the scene does not start.

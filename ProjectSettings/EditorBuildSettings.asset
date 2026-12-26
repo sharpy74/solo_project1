@@ -6,8 +6,14 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/Initial.unity
+    guid: 2fc96cdb9bf4b904ebeb3e0c9e0a9429
+  - enabled: 1
     path: Assets/Scenes/Title.unity
     guid: 2a90a72fbaae2904eb10658976b29283
+  - enabled: 1
+    path: Assets/Scenes/Battle.unity
+    guid: f5ec8e7662d9d1f409f8a1a5e09e19c9
   m_configObjects:
     com.unity.addressableassets: {fileID: 11400000, guid: e665911c687c8014b88d618a1b88c07f, type: 2}
     com.unity.input.settings: {fileID: 11400000, guid: a077ef1a973661b4e8f67fb03c399f5f, type: 2}
