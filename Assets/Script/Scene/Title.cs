@@ -3,9 +3,21 @@ using UnityEngine;
 
 public class Title : SceneInstance
 {
+    private TitleUI titleUI;
+
+    // 콘텐츠를 확인하는 동안에는 보여줄 진행률이 없어 null 이다(의도된 상태).
+    private LoadingSequence loading;
+
     public override void PreLoad()
     {
         base.PreLoad();
+
+        titleUI = UIController.GetComponentInChildren<TitleUI>();
+        Debug.Assert(titleUI != null, "Title 씬에 TitleUI 가 없습니다.");
+        titleUI.Initialize(0, null);
+        titleUI.SetSorting(UIWindowLayer.HUD, (int)UIWindowLayer.HUD);
+        titleUI.OpenImmediate();
+
         PrepareContentAsync().Forget();
     }
 
@@ -14,17 +26,35 @@ public class Title : SceneInstance
         
     }
 
+    protected override void Update()
+    {
+        base.Update();
+
+        if (loading != null)
+        {
+            titleUI.SetProgress(loading.Progress);
+        }
+    }
+
+    public override void Release()
+    {
+        // UIController 로 열지 않았으므로 직접 해제한다.
+        titleUI.Release();
+
+        base.Release();
+    }
+
     /// <summary>번들을 준비하고 모든 씬에서 쓰는 데이터를 로드한 뒤 Battle 로 넘어간다. 다음 씬은 이것이 끝났다고 보고 바로 쓴다.</summary>
     private async UniTaskVoid PrepareContentAsync()
     {
         ContentCheckResult result = await AddressableBundleDownloader.Instance.CheckAsync();
         if (!result.isSucceeded)
         {
-            // TODO: TitleUI 를 연결할 때 실패 안내와 재시도를 추가한다. 원인은 실패한 쪽이 로그로 남긴다.
+            // TODO: 실패 안내와 재시도를 추가한다. 원인은 실패한 쪽이 로그로 남긴다.
             return;
         }
 
-        LoadingSequence loading = new LoadingSequence();
+        loading = new LoadingSequence();
         loading.Add(new ContentDownloadStep(result.downloadBytes));
         loading.Add(new CommandDataStep());
 

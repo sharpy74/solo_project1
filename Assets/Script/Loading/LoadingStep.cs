@@ -18,7 +18,7 @@ public abstract class PercentLoadingStep : LoadingStep
 {
     public sealed override LoadingProgress Progress => new LoadingProgress(Ratio);
 
-    /// <summary>0 ~ 1. 줄어들지 않아야 한다.</summary>
+    /// <summary>0 ~ 1. 줄어들지 않아야 하고, 성공하면 1 로 끝나야 한다. 로딩 화면이 1 이 될 때까지 기다린다.</summary>
     public abstract float Ratio { get; }
 }
 

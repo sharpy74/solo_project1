@@ -1,6 +1,5 @@
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 public enum TitlePhase
 {
@@ -9,6 +8,10 @@ public enum TitlePhase
     Loading,
 }
 
+/// <summary>
+/// 콘텐츠를 준비하는 동안의 진행률을 보여준다. 다운로드는 용량으로, 나머지는 퍼센트로 표시한다.
+/// 번들을 받기 전에 보여야 하므로 UIController 로 열지 않고 Title 씬에 직접 둔다.
+/// </summary>
 public class TitleUI : UIWindowBase
 {
     private const string CheckingText = "콘텐츠 확인 중";
@@ -25,8 +28,8 @@ public class TitleUI : UIWindowBase
     [SerializeField] private TextMeshProUGUI phaseText;
     [SerializeField] private TextMeshProUGUI progressText;
     [SerializeField] private GameObject gaugeRoot;
-    // Image Type 은 Filled. 스프라이트가 없으면 fillAmount 가 적용되지 않는다.
-    [SerializeField] private Image gauge;
+    // 게이지 틀 안에서 오른쪽 앵커를 진행률만큼 옮긴다. 양 끝이 둥근 이미지라 Filled 로 자르면 끝 모양이 찌그러진다.
+    [SerializeField] private RectTransform gaugeFill;
 
     public TitlePhase Phase { get; private set; }
 
@@ -39,6 +42,27 @@ public class TitleUI : UIWindowBase
         SetPhase(TitlePhase.Checking);
     }
 
+    /// <summary>진행률에 맞는 단계로 바꾸고 표시한다. 로딩하는 동안 매 프레임 부른다.</summary>
+    public void SetProgress(in LoadingProgress progress)
+    {
+        bool isDownloading = progress.totalBytes > 0;
+        TitlePhase phase = isDownloading ? TitlePhase.Downloading : TitlePhase.Loading;
+        if (Phase != phase)
+        {
+            SetPhase(phase);
+        }
+
+        SetGauge(progress.ratio);
+        if (isDownloading)
+        {
+            SetDownloadText(progress.receivedBytes, progress.totalBytes);
+        }
+        else
+        {
+            SetPercentText(progress.ratio);
+        }
+    }
+
     /// <summary>단계를 바꾸고 게이지를 0 으로 되돌린다. 다시 시도할 때도 부른다.</summary>
     public void SetPhase(TitlePhase phase)
     {
@@ -48,18 +72,17 @@ public class TitleUI : UIWindowBase
         shownProgress = NotShown;
         shownTotal = NotShown;
         progressText.text = string.Empty;
-        gauge.fillAmount = 0f;
+        SetGauge(0f);
         gaugeRoot.SetActive(phase != TitlePhase.Checking);
     }
 
-    /// <summary>다운로드 진행률을 표시한다. AddressableBundleDownloader.DownloadAsync 의 콜백으로 바로 넘길 수 있다.</summary>
-    public void SetDownloadProgress(long receivedBytes, long totalBytes)
+    private void SetGauge(float ratio)
     {
-        Debug.Assert(Phase == TitlePhase.Downloading, $"다운로드 단계가 아님. phase: {Phase}");
-        Debug.Assert(totalBytes > 0, "전체 용량이 0 이하");
+        gaugeFill.anchorMax = new Vector2(ratio, 1f);
+    }
 
-        gauge.fillAmount = (float)((double)receivedBytes / totalBytes);
-
+    private void SetDownloadText(long receivedBytes, long totalBytes)
+    {
         long received = receivedBytes / BytesPerTenthMegabyte;
         long total = totalBytes / BytesPerTenthMegabyte;
         if (received == shownProgress && total == shownTotal)
@@ -72,14 +95,8 @@ public class TitleUI : UIWindowBase
         progressText.SetText("{0:1} / {1:1} MB", received * 0.1f, total * 0.1f);
     }
 
-    /// <summary>에셋 로드 진행률을 표시한다. AssetScope.LoadAsync 의 콜백으로 바로 넘길 수 있다.</summary>
-    /// <param name="ratio">0 ~ 1.</param>
-    public void SetLoadProgress(float ratio)
+    private void SetPercentText(float ratio)
     {
-        Debug.Assert(Phase == TitlePhase.Loading, $"로드 단계가 아님. phase: {Phase}");
-
-        gauge.fillAmount = ratio;
-
         int percent = Mathf.FloorToInt(ratio * 100f);
         if (percent == shownProgress)
         {

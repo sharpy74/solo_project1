@@ -49,7 +49,7 @@ Paths below are relative to `Assets/Foundations/Script/`.
   - With assets to preload: create a `SceneAssetLoader` subclass in `PreLoad()`, assign it to `assetLoader`, await `LoadAssets()` and call `OnPreLoaded()` only when it returns `Succeeded`. The subclass fills `requests` with `AssetRequest`s in its constructor. On failure it logs an error; the caller decides what to do.
   - Without assets: leave `assetLoader` null and call `OnPreLoaded()` at the end of `PreLoad()`.
 - `SceneAssetLoader` owns its `AssetScope`; `SceneInstance.Release()` releases it.
-- The first scene must prepare content before `base.PreLoad()`: `AddressableBundleDownloader` `CheckAsync()` → `DownloadAsync()`. **All downloading finishes there.** Code that loads assets must run after it and must not check or wait for the downloader.
+- The first scene must prepare content before `base.PreLoad()`: `AddressableBundleDownloader` `CheckAsync()` → `DownloadAsync()`. **All downloading finishes there.** Code that loads assets must run after it and must not check or wait for the downloader. The one exception here is `Initial`: it initializes Addressables and loads `InitialSceneAssetLoader` (`LoadingUI`) before `Title` runs the downloader, and never releases it. Only assets in local groups may go there.
 - Managers: `Manager<T>`, `UpdateableManager<T>` and `UpdateableManagerWithMono<T>` in `Manager/IManager.cs`. Each registers itself with `GameManager` in `Init()`; `GameManager` calls `OnUpdate()` on the updateable ones every frame and `ClearData()` on all of them. `GameManager` itself is not a manager.
 
 ### UI (UIController → UIWindowBase)

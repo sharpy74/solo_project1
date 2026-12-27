@@ -29,11 +29,17 @@ public class Battle : SceneInstance
         LoadingSequence loading = new LoadingSequence();
         loading.Add(new AssetLoadStep(assetLoader));
 
+        LoadingUI loadingUI = UIController.OpenOrNull<LoadingUI, LoadingSequence>(loading);
+        Debug.Assert(loadingUI != null);
+
         if (!await loading.RunAsync())
         {
             // TODO: 안내 창을 보여주고 Title 로 보낸다.
             return;
         }
+
+        await loadingUI.WaitUntilFull();
+        loadingUI.RequestClose();
 
         OnPreLoaded();
     }
