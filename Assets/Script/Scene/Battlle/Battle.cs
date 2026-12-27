@@ -17,10 +17,25 @@ public class Battle : SceneInstance
 
         Team = new BattleTeam(MainCam.GetComponent<BattleCamera>());
 
-        assetLoader = new BattleSceneAssetLoader(OnPreLoaded);
-        assetLoader.LoadAssets().Forget();
-
         CommandSystem.OnEnterScene(this);
+
+        assetLoader = new BattleSceneAssetLoader();
+        LoadAsync().Forget();
+    }
+
+    /// <summary>로딩을 모두 끝낸 뒤 전투를 시작한다. 하나라도 실패하면 시작하지 않는다.</summary>
+    private async UniTaskVoid LoadAsync()
+    {
+        LoadingSequence loading = new LoadingSequence();
+        loading.Add(new AssetLoadStep(assetLoader));
+
+        if (!await loading.RunAsync())
+        {
+            // TODO: 안내 창을 보여주고 Title 로 보낸다.
+            return;
+        }
+
+        OnPreLoaded();
     }
 
     protected override void OnPreLoaded()
@@ -38,6 +53,12 @@ public class Battle : SceneInstance
     protected override void Update()
     {
         base.Update();
+
+        if (!IsStarted)
+        {
+            return;
+        }
+
         float deltaTime = Time.deltaTime * GameTime.GameSpeed;
 
         Team.OnUpdate();
@@ -47,6 +68,12 @@ public class Battle : SceneInstance
     protected override void FixedUpdate()
     {
         base.FixedUpdate();
+
+        if (!IsStarted)
+        {
+            return;
+        }
+
         float fixedDeltaTime = Time.fixedDeltaTime;
 
         Entity.OnFixedUpdate(fixedDeltaTime);

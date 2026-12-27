@@ -17,17 +17,20 @@ public class Title : SceneInstance
     /// <summary>번들을 준비하고 모든 씬에서 쓰는 데이터를 로드한 뒤 Battle 로 넘어간다. 다음 씬은 이것이 끝났다고 보고 바로 쓴다.</summary>
     private async UniTaskVoid PrepareContentAsync()
     {
-        AddressableBundleDownloader downloader = AddressableBundleDownloader.Instance;
-        ContentCheckResult result = await downloader.CheckAsync();
-        if (!result.isSucceeded || !await downloader.DownloadAsync())
+        ContentCheckResult result = await AddressableBundleDownloader.Instance.CheckAsync();
+        if (!result.isSucceeded)
         {
-            // 원인은 downloader 가 로그로 남긴다. 실패 안내와 재시도는 TitleUI 를 연결할 때 추가한다.
+            // TODO: TitleUI 를 연결할 때 실패 안내와 재시도를 추가한다. 원인은 실패한 쪽이 로그로 남긴다.
             return;
         }
 
-        if (!await CommandSystem.LoadGraphDatasAsync())
+        LoadingSequence loading = new LoadingSequence();
+        loading.Add(new ContentDownloadStep(result.downloadBytes));
+        loading.Add(new CommandDataStep());
+
+        if (!await loading.RunAsync())
         {
-            // 다시 시도할 때는 여기부터 한다. 이미 준비된 번들을 CheckAsync 로 다시 확인할 수 없다.
+            // TODO: 재시도는 실패한 작업부터 한다. 이미 끝난 다운로드를 다시 확인하면 Assert 가 난다.
             return;
         }
 
