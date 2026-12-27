@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 
@@ -37,13 +38,27 @@ public sealed class LoadingSequence
         for (int i = 0; i < count; i++)
         {
             currentIndex = i;
-            if (!await steps[i].RunAsync())
+            if (!await RunStepAsync(steps[i]))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>작업이 던진 예외도 실패로 바꾼다. 그대로 두면 부른 쪽이 실패를 알지 못해 로딩 중에 멈춘다.</summary>
+    private static async UniTask<bool> RunStepAsync(LoadingStep step)
+    {
+        try
+        {
+            return await step.RunAsync();
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            return false;
+        }
     }
 
     /// <summary>여러 작업을 동시에 실행하고 하나의 작업처럼 보여준다. 진행률은 작업들의 평균이다.</summary>
@@ -78,7 +93,7 @@ public sealed class LoadingSequence
             UniTask<bool>[] tasks = new UniTask<bool>[count];
             for (int i = 0; i < count; i++)
             {
-                tasks[i] = steps[i].RunAsync();
+                tasks[i] = RunStepAsync(steps[i]);
             }
 
             bool[] results = await UniTask.WhenAll(tasks);
