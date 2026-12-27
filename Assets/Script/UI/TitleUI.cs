@@ -1,11 +1,19 @@
+using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 public enum TitlePhase
 {
     Checking,
     Downloading,
     Loading,
+
+    /// <summary>준비에 실패했다. 다시 시도 버튼을 보여준다.</summary>
+    Failed,
+
+    /// <summary>준비가 끝났다. 시작 버튼을 보여준다.</summary>
+    Ready,
 }
 
 /// <summary>
@@ -14,9 +22,13 @@ public enum TitlePhase
 /// </summary>
 public class TitleUI : UIWindowBase
 {
-    private const string CheckingText = "콘텐츠 확인 중";
-    private const string DownloadingText = "다운로드 중";
-    private const string LoadingText = "불러오는 중";
+    private const string CheckingText = "Checking for updates";
+    private const string DownloadingText = "Downloading";
+    private const string LoadingText = "Loading";
+    private const string FailedText = "Failed to load. Please try again.";
+
+    private const string RetryButtonText = "Retry";
+    private const string StartButtonText = "Start";
 
     // 용량은 0.1MB 단위로 표시한다.
     private const long BytesPerTenthMegabyte = 1024 * 1024 / 10;
@@ -30,6 +42,8 @@ public class TitleUI : UIWindowBase
     [SerializeField] private GameObject gaugeRoot;
     // 게이지 틀 안에서 오른쪽 앵커를 진행률만큼 옮긴다. 양 끝이 둥근 이미지라 Filled 로 자르면 끝 모양이 찌그러진다.
     [SerializeField] private RectTransform gaugeFill;
+    [SerializeField] private Button actionButton;
+    [SerializeField] private TextMeshProUGUI actionButtonText;
 
     public TitlePhase Phase { get; private set; }
 
@@ -63,6 +77,17 @@ public class TitleUI : UIWindowBase
         }
     }
 
+    /// <summary>실패나 시작 화면을 보여주고 버튼을 누를 때까지 기다린다.</summary>
+    /// <param name="phase">Failed 또는 Ready.</param>
+    public async UniTask WaitForAction(TitlePhase phase)
+    {
+        Debug.Assert(HasAction(phase), $"버튼이 없는 단계. phase: {phase}");
+
+        SetPhase(phase);
+        actionButtonText.text = phase == TitlePhase.Failed ? RetryButtonText : StartButtonText;
+        await actionButton.OnClickAsync();
+    }
+
     /// <summary>단계를 바꾸고 게이지를 0 으로 되돌린다. 다시 시도할 때도 부른다.</summary>
     public void SetPhase(TitlePhase phase)
     {
@@ -73,7 +98,13 @@ public class TitleUI : UIWindowBase
         shownTotal = NotShown;
         progressText.text = string.Empty;
         SetGauge(0f);
-        gaugeRoot.SetActive(phase != TitlePhase.Checking);
+        gaugeRoot.SetActive(phase == TitlePhase.Downloading || phase == TitlePhase.Loading);
+        actionButton.gameObject.SetActive(HasAction(phase));
+    }
+
+    private static bool HasAction(TitlePhase phase)
+    {
+        return phase == TitlePhase.Failed || phase == TitlePhase.Ready;
     }
 
     private void SetGauge(float ratio)
@@ -119,6 +150,12 @@ public class TitleUI : UIWindowBase
 
             case TitlePhase.Loading:
                 return LoadingText;
+
+            case TitlePhase.Failed:
+                return FailedText;
+
+            case TitlePhase.Ready:
+                return string.Empty;
 
             default:
                 Debug.Assert(false, $"문구가 없는 단계. phase: {phase}");

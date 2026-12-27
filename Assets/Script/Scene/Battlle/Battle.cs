@@ -34,7 +34,9 @@ public class Battle : SceneInstance
 
         if (!await loading.RunAsync())
         {
-            // TODO: 안내 창을 보여주고 Title 로 보낸다.
+            // 그 자리에서 다시 로드해도 대부분 실패하므로 Title 로 보낸다. Title 은 바로 돌아오지 않고 시작 버튼을 기다린다.
+            // TODO: 팝업 관리 구조가 생기면 안내 창을 보여준 뒤 보낸다.
+            GameManager.Instance.LoadScene("Title");
             return;
         }
 
