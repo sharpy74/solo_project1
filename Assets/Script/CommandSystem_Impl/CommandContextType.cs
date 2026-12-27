@@ -11,4 +11,6 @@ public enum CommandContextType
     WaitCondition,
 
     // 프로젝트 값: 아래에 추가한다.
+    WaitEnterScene,
+    WaitForSeconds,
 }
