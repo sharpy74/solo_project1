@@ -21,6 +21,9 @@ public class LoadingUI : UIWindowBase<LoadingSequence>
     private float shownRatio;
     private int shownPercent;
 
+    // 로딩이 끝나면 씬이 닫는다.
+    public override bool CanClose => false;
+
     protected override void OnOpen()
     {
         shownPercent = NotShown;

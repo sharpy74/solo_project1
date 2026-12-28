@@ -30,10 +30,28 @@ public class Title : SceneInstance
     {
         base.Update();
 
+        if (BackInput.WasPressedThisFrame)
+        {
+            OnBackPressed();
+        }
+
         if (loading != null)
         {
             titleUI.SetProgress(loading.Progress);
         }
+    }
+
+    /// <summary>뒤로 가기를 눌렀다. 떠 있는 창이 있으면 맨 위 창에만 전달하고, 무엇을 할지는 그 창이 정한다.</summary>
+    private void OnBackPressed()
+    {
+        UIWindowBase topWindow = UIController.FindTopWindowOrNull();
+        if (topWindow != null)
+        {
+            topWindow.OnBack();
+            return;
+        }
+
+        // TODO: 게임을 끝낼지 묻는 팝업을 띄운다.
     }
 
     public override void Release()

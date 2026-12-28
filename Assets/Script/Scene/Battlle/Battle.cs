@@ -62,6 +62,12 @@ public class Battle : SceneInstance
     {
         base.Update();
 
+        // 로딩에 실패했을 때 뜨는 팝업도 닫을 수 있도록 전투 시작 전에도 받는다.
+        if (BackInput.WasPressedThisFrame)
+        {
+            OnBackPressed();
+        }
+
         if (!IsStarted)
         {
             return;
@@ -71,6 +77,16 @@ public class Battle : SceneInstance
 
         Team.OnUpdate();
         Entity.OnUpdate(deltaTime);
+    }
+
+    /// <summary>뒤로 가기를 눌렀다. 맨 위 창에만 전달하고, 무엇을 할지는 그 창이 정한다.</summary>
+    private void OnBackPressed()
+    {
+        UIWindowBase topWindow = UIController.FindTopWindowOrNull();
+        if (topWindow != null)
+        {
+            topWindow.OnBack();
+        }
     }
 
     protected override void FixedUpdate()
