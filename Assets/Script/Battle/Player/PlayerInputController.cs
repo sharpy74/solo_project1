@@ -22,9 +22,7 @@ public class PlayerInputController
 
         // 프로젝트 전역 액션(InputSystem_Actions)은 Input System 이 플레이 시작 때 활성화한다.
         moveAction = InputSystem.actions.FindAction("Player/Move", true);
-
-        // 교대 키가 정해지지 않아 기본으로 있는 Next(키보드 2, 패드 오른쪽 십자키)를 임시로 쓴다.
-        switchAction = InputSystem.actions.FindAction("Player/Next", true);
+        switchAction = InputSystem.actions.FindAction("Player/Switch", true);
     }
 
     public void Connect(Player player)

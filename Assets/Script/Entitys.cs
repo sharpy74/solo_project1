@@ -5,7 +5,6 @@ public class Entitys
 {
     private AssetCache assetCache;
     private List<BattleUnit> activeBattleUnits;
-    private BattleUnit player;
 
     private Dictionary<string, List<BattleUnit>> units;
 
@@ -85,19 +84,47 @@ public class Entitys
         }
     }
 
-    #region BattleUnit
-    /// <summary>플레이어를 생성하고 갱신 대상에 넣는다.</summary>
-    /// <returns>로드되지 않은 에셋이면 false. 오류 로그는 AssetCache 가 남긴다.</returns>
-    public bool TryCreatePlayer(string assetName)
+    /// <summary>만든 유닛을 모두 정리하고 파괴한다. 유닛이 액션을 반납하므로 씬의 에셋을 해제하기 전에 부른다.</summary>
+    public void Release()
     {
-        if (!TryCreateBattleUnits(assetName, 1))
+        int activeCount = activeBattleUnits.Count;
+        for (int i = 0; i < activeCount; i++)
         {
-            return false;
+            BattleUnit battleUnit = activeBattleUnits[i];
+            battleUnit.Release();
+            assetCache.DestroyInstantiateObj(battleUnit.gameObject);
         }
+        activeBattleUnits.Clear();
+
+        // 풀에서 기다리는 유닛은 시작한 적이 없어 반납할 것이 없다.
+        foreach (List<BattleUnit> pooledUnits in units.Values)
+        {
+            int pooledCount = pooledUnits.Count;
+            for (int i = 0; i < pooledCount; i++)
+            {
+                assetCache.DestroyInstantiateObj(pooledUnits[i].gameObject);
+            }
+        }
+        units.Clear();
+    }
+
+    #region BattleUnit
+    /// <summary>플레이어를 생성하고 갱신 대상에 넣는다. 부를 때마다 새로 만들므로 같은 에셋으로 여러 명을 만들 수 있다.</summary>
+    /// <returns>Init 과 OnStart 가 끝난 플레이어. 생성하지 못하면 null 이고, 오류 로그는 AssetCache 가 남긴다.</returns>
+    public Player CreatePlayerOrNull(string assetName)
+    {
+        GameObject obj = assetCache.Instantiate(assetName, entityRoot);
+        if (obj == null)
+        {
+            return null;
+        }
+
+        Player player = obj.GetComponent<Player>();
+        player.Init(assetName);
 
         activeBattleUnits.Add(player);
         player.OnStart();
-        return true;
+        return player;
     }
 
     /// <summary>
@@ -152,9 +179,6 @@ public class Entitys
         List<BattleUnit> units = null;
         switch (unit.Type)
         {
-            case BattleUnitType.Player:
-                player = unit;
-                break;
             case BattleUnitType.Enemy:
                 if (!this.units.TryGetValue(key, out units))
                 {
@@ -172,30 +196,6 @@ public class Entitys
     {
         ActionObject actionobject = obj.GetComponent<ActionObject>();
         actionObjects.Add(actionobject);
-    }
-
-    public BattleUnit FindBattleUnitOrNull(BattleUnitType type)
-    {
-        switch (type)
-        {
-            case BattleUnitType.Player:
-                return player;
-
-            case BattleUnitType.Length:
-                return null;
-        }
-
-        int loopCount = activeBattleUnits.Count;
-        for (int i = 0; i < loopCount; i++)
-        {
-            BattleUnit unit = activeBattleUnits[i];
-            if (unit.Type == type)
-            {
-                return unit;
-            }
-        }
-
-        return null;
     }
     #endregion
 

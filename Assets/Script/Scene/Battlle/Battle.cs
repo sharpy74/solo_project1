@@ -3,6 +3,10 @@ using UnityEngine;
 
 public class Battle : SceneInstance
 {
+    // 두 번째 캐릭터가 생길 때까지 Raon 을 두 명 쓴다. 순서가 교대 순서다.
+    // TODO: 파티 편성이 생기면 편성 데이터로 바꾼다.
+    private static readonly string[] partyAssetNames = { "Raon", "Raon" };
+
     public Entitys Entity { get; private set; }
     public BattleTeam Team { get; private set; }
     private Transform entityRoot;
@@ -19,7 +23,7 @@ public class Battle : SceneInstance
 
         CommandSystem.OnEnterScene(this);
 
-        assetLoader = new BattleSceneAssetLoader();
+        assetLoader = new BattleSceneAssetLoader(new BattleLoadParameter(partyAssetNames));
         LoadAsync().Forget();
     }
 
@@ -32,7 +36,8 @@ public class Battle : SceneInstance
         LoadingUI loadingUI = UIController.OpenOrNull<LoadingUI, LoadingSequence>(loading);
         Debug.Assert(loadingUI != null);
 
-        if (!await loading.RunAsync())
+        // 생성할 때의 끊김이 보이지 않도록 로딩 화면이 닫히기 전에 만든다.
+        if (!await loading.RunAsync() || !TryCreateTeam())
         {
             // 그 자리에서 다시 로드해도 대부분 실패하므로 Title 로 보낸다. Title 은 바로 돌아오지 않고 시작 버튼을 기다린다.
             // TODO: 팝업 관리 구조가 생기면 안내 창을 보여준 뒤 보낸다.
@@ -44,6 +49,27 @@ public class Battle : SceneInstance
         loadingUI.RequestClose();
 
         OnPreLoaded();
+    }
+
+    /// <summary>파티의 플레이어를 모두 만들어 팀에 등록하고, 첫 번째를 전장에 내보낸다.</summary>
+    /// <returns>하나라도 생성하지 못하면 false. 이미 만든 플레이어는 Release 에서 정리한다.</returns>
+    private bool TryCreateTeam()
+    {
+        int count = partyAssetNames.Length;
+        for (int i = 0; i < count; i++)
+        {
+            Player player = Entity.CreatePlayerOrNull(partyAssetNames[i]);
+            if (player == null)
+            {
+                return false;
+            }
+
+            Team.AddMember(player);
+        }
+
+        // TODO: 스테이지 데이터가 생기면 스테이지의 시작 위치로 바꾼다.
+        Team.Deploy(entityRoot.position, entityRoot.rotation);
+        return true;
     }
 
     protected override void OnPreLoaded()
@@ -106,7 +132,10 @@ public class Battle : SceneInstance
     public override void Release()
     {
         CommandSystem.OnExitScene();
+
+        // 팀이 입력과 카메라 연결을 끊은 뒤에 유닛을 파괴한다.
         Team.Release();
+        Entity.Release();
 
         base.Release();
     }
