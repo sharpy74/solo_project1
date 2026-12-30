@@ -23,16 +23,13 @@ namespace PlayerState
         public override void OnUpdate(float deltaTime)
         {
             ownerBase.UpdateActionDatas(deltaTime);
+            player.UpdateAttack(deltaTime);
             player.UpdateMoveAnimation(deltaTime);
         }
 
         public override void OnFixedUpdate(float fixedDeltaTime)
         {
             player.MoveWithRotation(fixedDeltaTime);
-        }
-
-        public override void OnCollisionEnter(WorldObject target)
-        {
         }
 
         public override void OnEnd()

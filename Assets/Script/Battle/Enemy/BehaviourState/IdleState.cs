@@ -18,21 +18,20 @@ namespace EnemyState
 
         public override void OnStart()
         {
-            enemy.SetEnableAgent(true);
+            enemy.SetEnableAgent(enemy.HasTarget);
         }
 
         public override void OnUpdate(float deltaTime)
         {
-            enemy.ChaseTarget();
             ownerBase.UpdateActionDatas(deltaTime);
         }
 
         public override void OnFixedUpdate(float fixedDeltaTime)
         {
-        }
-
-        public override void OnCollisionEnter(WorldObject target)
-        {
+            if (enemy.HasTarget)
+            {
+                enemy.ChaseTarget(fixedDeltaTime);
+            }
         }
 
         public override void OnEnd()

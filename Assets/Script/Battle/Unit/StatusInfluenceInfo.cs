@@ -37,17 +37,21 @@ public class StatusInfluenceInfo
         }
     }
 
-    public void RunOnHitStatusInfluence(ref HitParameter hitParameter)
+    /// <returns>무적처럼 피격을 없던 것으로 하는 상태이상이 있으면 true.</returns>
+    public bool RunOnHitStatusInfluence(ref HitParameter hitParameter)
     {
+        bool isIgnored = false;
         int influenceTypeCount = _statusInfluences.Count;
         for (int i = 0; i < influenceTypeCount; ++i)
         {
             IHitStatusInfluence hitStatusInfluence = _statusInfluences[i] as IHitStatusInfluence;
             if (hitStatusInfluence != null)
             {
-                hitStatusInfluence.RunOnHitAction(ref hitParameter);
+                isIgnored |= hitStatusInfluence.RunOnHitAction(ref hitParameter);
             }
         }
+
+        return isIgnored;
     }
 
     public void ApplyStatusInfluence(WorldObject caster, AddStatusInfluenceData data)

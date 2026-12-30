@@ -1,73 +1,53 @@
-using Cysharp.Threading.Tasks;
 using PlayerState;
-using System;
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 public class Player : BattleUnit
 {
     [SerializeField] private PlayerStatusStat _stat;
-    [SerializeField] private float _hitApplyDotValue;
 
     // Animator 의 Speed 는 0~1 비율이 아니라 실제 속도(m/s)다. 블렌드 트리의 임계값이 클립의 실제 속도로 되어 있다.
     private static readonly int SpeedHash = Animator.StringToHash("Speed");
     private const float SpeedDampTime = 0.1f;
+    private const string LocomotionStateName = "Locomotion";
 
     public override BattleUnitType Type => BattleUnitType.Player;
 
 
     private Vector3 moveDirection;
     private float moveIntensity;
-    public override float AccelerationRatio => moveIntensity;
+
+    public bool HasMoveInput => moveIntensity > float.Epsilon;
 
     /// <summary>전장에 나와 있는지. 교대로 퇴장한 플레이어는 파괴하지 않고 숨겨 둔다.</summary>
     public bool IsOnField => gameObject.activeSelf;
 
-    private Action<BaseActionData> onActionEnd;
+    private PlayerAttack attack;
+
+    /// <summary>지정한 공격 대상. 죽거나 멀어지면 다음 공격에서 새로 찾는다. 대상이 없으면 null 이다(의도된 상태).</summary>
+    public WorldObject AttackTarget { get; private set; }
+
+    // 공격하는 동안 바라볼 방향.
+    private Vector3 attackDirection;
 
     public override void Init(string assetName)
     {
         base.Init(assetName);
 
         BehaviourController.AddBehaviourState<IdleState>(this)
+                           .AddBehaviourState<ActionState>(this)
                            .AddBehaviourState<StunState>(this)
                            .AddBehaviourState<DeadState>(this);
         BehaviourController.SetBehaviourState(UnitState.Idle);
 
         Status = new PlayerStatus(this, _stat);
-        rigidBody.mass = Status.StatusAttributes.Weight;
-
-        onActionEnd = OnActionEnd;
     }
 
     public override void OnStart()
     {
         base.OnStart();
 
-        {
-            BaseActionDataSO[] actionSOs = _stat.ActionDatas;
-            int actionDataCount = actionSOs.Length;
-            actionDatas = new List<BaseActionData>(actionDataCount);
-            for (int i = 0; i < actionDataCount; i++)
-            {
-                BaseActionData actionData = ActionDataPool.GetActionData(this, actionSOs[i]);
-                actionData.IncreaseRefCount();
-                actionDatas.Add(actionData);
-            }
-        }
-
-        {
-            BaseActionDataSO[] collisionActionSOs = _stat.CollisionActions;
-            int collisionActionsCount = collisionActionSOs.Length;
-            collisionActions = new List<BaseActionData>(collisionActionsCount);
-            for (int i = 0; i < collisionActionsCount; i++)
-            {
-                BaseActionData actionData = ActionDataPool.GetActionData(this, collisionActionSOs[i]);
-                actionData.IncreaseRefCount();
-                collisionActions.Add(actionData);
-            }
-        }
+        CreateActionDatas(_stat);
+        attack = new PlayerAttack(this, _stat);
     }
 
     public override void OnUpdate(float deltaTime)
@@ -82,6 +62,7 @@ public class Player : BattleUnit
         }
 
         BehaviourController.OnUpdate(deltaTime);
+        UpdateCurrentAction(deltaTime);
     }
 
     public override void OnFixedUpdate(float fixedDeltaTime)
@@ -96,45 +77,10 @@ public class Player : BattleUnit
         BehaviourController.OnFixedUpdate(fixedDeltaTime);
     }
 
-    protected override bool IsHitAble(WorldObject target, out int weightOffset)
-    {
-        weightOffset = 0;
-
-        float dot = Vector3.Dot(transform.forward, Vector3.Normalize(target.transform.position - transform.position));
-        if (dot < _hitApplyDotValue)
-        {
-            return false;
-        }
-
-        //UnitStatusGlobalVariables values = GameManager.Instance.GlobalVariables.UnitStatusGlobalVariables;
-        //weightOffset = Status.StatusAttributes.Weight - target.Status.StatusAttributes.Weight;
-        //if (weightOffset <= values.ApplyKnockbackValue)
-        //{
-        //    return false;
-        //}
-        return true;
-    }
-
-    public override void OnHit(ref HitParameter hitParameter)
-    {
-        base.OnHit(ref hitParameter);
-
-        if (IsAlive())
-        {
-        }
-        else
-        {
-            BehaviourController.SetBehaviourState(UnitState.Dead);
-        }
-    }
-
     public override void UpdateActionDatas(float deltaTime)
     {
-        int loopCount = actionDatas.Count;
-        for (int i = 0; i < loopCount; i++)
-        {
-            actionDatas[i].OnUpdate(deltaTime, Status.GetHaste());
-        }
+        base.UpdateActionDatas(deltaTime);
+        attack.UpdateCoolTime(deltaTime, Status.GetHaste());
     }
 
     /// <summary>지정한 위치로 전장에 나온다.</summary>
@@ -144,9 +90,15 @@ public class Player : BattleUnit
         gameObject.SetActive(true);
     }
 
-    /// <summary>전장에서 퇴장해 대기한다. 체력과 상태이상은 그대로 유지된다.</summary>
+    /// <summary>전장에서 퇴장해 대기한다. 하던 공격은 멈추고, 체력과 상태이상은 그대로 유지된다.</summary>
     public void ExitField()
     {
+        ResetAttack();
+        if (IsActing)
+        {
+            BehaviourController.SetBehaviourState(UnitState.Idle);
+        }
+
         gameObject.SetActive(false);
     }
 
@@ -158,9 +110,8 @@ public class Player : BattleUnit
 
     public void MoveWithRotation(float fixedDeltaTime)
     {
-        if (moveIntensity <= float.Epsilon)
+        if (!HasMoveInput)
         {
-            rigidBody.linearVelocity = Vector3.zero;
             return;
         }
 
@@ -169,8 +120,7 @@ public class Player : BattleUnit
 
         rigidBody.MoveRotation(newRotation);
 
-        Vector3 moveStep = transform.forward * Status.StatusAttributes.MoveSpeed * moveIntensity;
-        rigidBody.linearVelocity = moveStep;
+        Move(transform.forward * (Status.StatusAttributes.MoveSpeed * moveIntensity * fixedDeltaTime));
     }
 
     /// <summary>현재 이동 속도에 맞춰 Idle, Walk 애니메이션을 섞는다.</summary>
@@ -179,57 +129,115 @@ public class Player : BattleUnit
         animator.SetFloat(SpeedHash, Status.StatusAttributes.MoveSpeed * moveIntensity, SpeedDampTime, deltaTime);
     }
 
-    public override bool TryExecuteAction(BaseActionData actionData)
+    #region Attack
+    /// <summary>공격 키를 눌렀다. 공격 중이면 기억했다가 이어갈 수 있을 때 쓴다.</summary>
+    public void PressAttack()
     {
-        if (actionData.IsExecuteAble())
+        if (CanAct())
         {
-            if (actionData.IsSelfExecuted)
-            {
-                if (actionData.SearchActionTarget())
-                {
-                    actionData.IncreaseRefCount();
-                    actionData.Execute(this, onActionEnd).Forget();
-                    return true;
-                }
-            }
-            else
-            {
-                Entitys entity = GameManager.Instance.SceneInstance<Battle>().Entity;
-                ActionObject actionObject = entity.GetActionObect(this, actionData);
-                actionObject.Run();
-                return true;
-            }
+            attack.Press();
         }
-        return false;
     }
 
-    private void OnActionEnd(BaseActionData actionData)
+    /// <summary>공격 키를 뗐다.</summary>
+    public void ReleaseAttack()
     {
-        BaseActionDataSO afterActionSO = actionData.AfterActionSO;
-        if (afterActionSO != null)
+        attack.ReleaseHold();
+    }
+
+    public void UpdateAttack(float deltaTime)
+    {
+        attack.OnUpdate(deltaTime);
+    }
+
+    /// <summary>기억한 공격 입력과 연타 순서를 버린다.</summary>
+    public void ResetAttack()
+    {
+        attack.Reset();
+    }
+
+    /// <summary>대상을 정하고 공격을 시작한다. 하던 공격은 끊는다. 대상이 없으면 바라보던 방향으로 제자리에서 공격한다.</summary>
+    /// <returns>쿨타임이거나 자원이 모자라면 false. 하던 공격은 계속한다.</returns>
+    public bool TryAttack(BaseActionData attackAction)
+    {
+        // 약공격이 하나뿐이면 같은 공격이 이어진다. 실행 중인 액션은 다시 시작할 수 없으므로 먼저 멈춘다.
+        if (attackAction.IsRunning)
         {
-            BaseActionData afterAction = ActionDataPool.GetActionData(this, afterActionSO);
-            if (!TryExecuteAction(afterAction))
+            StopCurrentAction();
+        }
+
+        if (!attackAction.IsExecuteAble())
+        {
+            if (!IsActing)
             {
-                afterAction.DecreaseRefCount();
+                BehaviourController.SetBehaviourState(UnitState.Idle);
+            }
+            return false;
+        }
+
+        SelectAttackTarget(attackAction);
+        attackDirection = transform.forward;
+        BeginAction(attackAction);
+        return true;
+    }
+
+    /// <summary>지정한 대상이 살아 있고 탐색 거리 안에 있으면 그대로 쓰고, 아니면 가장 가까운 적을 새로 지정한다.</summary>
+    private void SelectAttackTarget(BaseActionData attackAction)
+    {
+        if (AttackTarget != null && AttackTarget.IsAlive())
+        {
+            float range = attackAction.SearchRange;
+            if ((AttackTarget.transform.position - transform.position).sqrMagnitude <= range * range)
+            {
+                attackAction.SetTarget(AttackTarget);
+                return;
             }
         }
+
+        AttackTarget = attackAction.SearchActionTarget() ? attackAction.Targets[0] : null;
     }
+
+    /// <summary>판정이 끝날 때까지 대상을 바라보며 빠르게 붙는다. 대상이 없으면 제자리에 선다.</summary>
+    public void ApproachAttackTarget(float fixedDeltaTime)
+    {
+        if (IsActionRecovering)
+        {
+            return;
+        }
+
+        if (AttackTarget != null && AttackTarget.IsAlive())
+        {
+            Vector3 toTarget = AttackTarget.transform.position - rigidBody.position;
+            toTarget.y = 0.0f;
+
+            float distance = toTarget.magnitude;
+            if (distance > float.Epsilon)
+            {
+                attackDirection = toTarget / distance;
+            }
+
+            float remainDistance = distance - _stat.AttackApproachDistance;
+            if (remainDistance > 0.0f)
+            {
+                // 한 번에 멈출 거리를 지나치지 않게 한다.
+                Move(attackDirection * Mathf.Min(_stat.AttackApproachSpeed * fixedDeltaTime, remainDistance));
+            }
+        }
+
+        rigidBody.MoveRotation(Quaternion.LookRotation(attackDirection, Vector3.up));
+    }
+
+    /// <summary>공격이 중간에 끊겼을 때 이동 애니메이션으로 돌아간다.</summary>
+    public void RunLocomotionAnimation()
+    {
+        RunAnimation(LocomotionStateName);
+    }
+    #endregion
 
     public override void Release()
     {
         base.Release();
 
-        int actionDataCount = actionDatas.Count;
-        for (int i = 0; i < actionDataCount; i++)
-        {
-            actionDatas[i].DecreaseRefCount();
-        }
-
-        int collisionActionsCount = collisionActions.Count;
-        for (int i = 0; i < collisionActionsCount; i++)
-        {
-            collisionActions[i].DecreaseRefCount();
-        }
+        attack.Release();
     }
 }

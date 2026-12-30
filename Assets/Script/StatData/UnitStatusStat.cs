@@ -11,11 +11,13 @@ public abstract class UnitStat : ScriptableObject
     [SerializeField] private float _defT0;
     public float DefT0 => _defT0;
 
-    [SerializeField] private float _defT1;
-    public float DefT1 => _defT1;
+    [Tooltip("크리티컬이 될 확률. 0 ~ 1.")]
+    [SerializeField, Range(0.0f, 1.0f)] private float _criticalRate;
+    public float CriticalRate => _criticalRate;
 
-    [SerializeField] private float _collisionDamageMultiplier;
-    public float CollisionDamageMultiplier => _collisionDamageMultiplier;
+    [Tooltip("크리티컬일 때 추가되는 피해 비율. 0.5 면 1.5배.")]
+    [SerializeField] private float _criticalDamage;
+    public float CriticalDamage => _criticalDamage;
 
     [SerializeField] private float _healMultiplier;
     public float HealMultiplier => _healMultiplier;
@@ -25,12 +27,6 @@ public abstract class UnitStat : ScriptableObject
 
     [SerializeField] private float _rotate;
     public float Rotate => _rotate;
-
-    [SerializeField] private int _weight;
-    public int Weight => _weight;
-
-    [SerializeField] private BaseActionDataSO[] _collisionActions = System.Array.Empty<BaseActionDataSO>();
-    public BaseActionDataSO[] CollisionActions => _collisionActions;
 
     [SerializeField] private BaseActionDataSO[] _actionDatas = System.Array.Empty<BaseActionDataSO>();
     public BaseActionDataSO[] ActionDatas => _actionDatas;

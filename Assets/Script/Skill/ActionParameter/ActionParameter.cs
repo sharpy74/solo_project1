@@ -1,6 +1,4 @@
-using Cysharp.Threading.Tasks;
 using System.Collections.Generic;
-using System.Threading;
 using UnityEngine;
 
 public abstract class ActionParameter
@@ -12,6 +10,12 @@ public abstract class ActionParameter
     public float Duration { get; private set; }
     public string AnimationName { get; private set; }
 
+    /// <summary>끝나는 시간. 액션이 시작한 시점이 0 이다.</summary>
+    public float EndTime => RunDelay + Duration;
+
+    private bool isStarted;
+    private bool isEnded;
+
     public virtual void ResetVariables(ActionParameterSO data)
     {
         ParameterUniqueID = data.ParameterUniqueID;
@@ -22,24 +26,49 @@ public abstract class ActionParameter
         AnimationName = data.AnimationName;
     }
 
-    public async void RunAction(WorldObject caster, List<WorldObject> target, CancellationToken token)
+    /// <summary>액션이 시작될 때마다 실행 상태를 처음으로 되돌린다.</summary>
+    public void Prepare()
     {
-        if (RunDelay > 0)
-        {
-            bool isCanceled = await UniTask.WaitForSeconds(RunDelay, cancellationToken: token).SuppressCancellationThrow();
+        isStarted = false;
+        isEnded = false;
+    }
 
-            if (!isCanceled)
-            {
-                RunAction_Impl(caster, target);
-            }
-        }
-        else
+    /// <summary>RunDelay 부터 EndTime 까지 실행한다. 한 프레임이 길어 구간을 건너뛰어도 한 번은 실행한다.</summary>
+    public void OnUpdate(BaseActionData action, float actionTime)
+    {
+        if (isEnded || actionTime < RunDelay)
         {
-            RunAction_Impl(caster, target);
+            return;
+        }
+
+        if (!isStarted)
+        {
+            isStarted = true;
+            OnStart(action);
+        }
+        OnRun(action);
+
+        if (actionTime >= EndTime)
+        {
+            isEnded = true;
         }
     }
 
-    protected abstract void RunAction_Impl(WorldObject caster, List<WorldObject> targets);
+    /// <summary>구간이 시작될 때 한 번 부른다.</summary>
+    protected virtual void OnStart(BaseActionData action)
+    {
+    }
+
+    /// <summary>구간 동안 매 프레임 부른다.</summary>
+    protected virtual void OnRun(BaseActionData action)
+    {
+    }
+
+    /// <summary>같은 액션의 타격이 명중했을 때 부른다.</summary>
+    /// <param name="attacker">실제로 때린 오브젝트. 시전자가 아니라 투사체일 수 있다.</param>
+    public virtual void OnHitTarget(BaseActionData action, WorldObject attacker, WorldObject target)
+    {
+    }
 
     public virtual void Release()
     {

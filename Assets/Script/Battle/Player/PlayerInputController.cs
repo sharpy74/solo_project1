@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Player 액션 맵의 입력을 연결된 플레이어에게 전달한다. 누구에게 연결할지는 BattleTeam 이 정한다.
+/// Player 액션 맵의 입력을 연결된 플레이어에게 전달한다. 누구에게 연결할지는 PlayerTeam 이 정한다.
 /// 이동 방향의 기준은 BattleCamera 가 정한다.
 /// </summary>
 public class PlayerInputController
@@ -10,6 +10,7 @@ public class PlayerInputController
     private readonly BattleCamera battleCamera;
     private readonly InputAction moveAction;
     private readonly InputAction switchAction;
+    private readonly InputAction attackAction;
 
     private Player player;
 
@@ -23,6 +24,7 @@ public class PlayerInputController
         // 프로젝트 전역 액션(InputSystem_Actions)은 Input System 이 플레이 시작 때 활성화한다.
         moveAction = InputSystem.actions.FindAction("Player/Move", true);
         switchAction = InputSystem.actions.FindAction("Player/Switch", true);
+        attackAction = InputSystem.actions.FindAction("Player/Attack", true);
     }
 
     public void Connect(Player player)
@@ -42,5 +44,14 @@ public class PlayerInputController
     {
         Vector2 input = moveAction.ReadValue<Vector2>();
         player.SetMoveDirection(battleCamera.ToWorldDirection(input), input.magnitude);
+
+        if (attackAction.WasPressedThisFrame())
+        {
+            player.PressAttack();
+        }
+        if (!attackAction.IsPressed())
+        {
+            player.ReleaseAttack();
+        }
     }
 }

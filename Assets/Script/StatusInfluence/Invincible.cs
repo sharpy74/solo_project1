@@ -22,7 +22,7 @@ public class Invincible : StatusInfluence, IHitStatusInfluence
         damageNullifyCount += (int)data.value;
     }
 
-    public void RunOnHitAction(ref HitParameter hitParameter)
+    public bool RunOnHitAction(ref HitParameter hitParameter)
     {
         if (damageNullifyCount > 0)
         {
@@ -32,8 +32,7 @@ public class Invincible : StatusInfluence, IHitStatusInfluence
             }
         }
 
-        HitParameter parameter = new HitParameter(hitParameter.atk, hitParameter.defT0, hitParameter.defT1, 0.0f, hitParameter.accelerationRatio, hitParameter.weightOffset);
-        hitParameter = parameter;
+        return true;
     }
 
     protected override void OnEnd()

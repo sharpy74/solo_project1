@@ -40,15 +40,11 @@ public abstract class UnitStatus
         influenceInfo.ApplyStatusInfluence(caster, data);
     }
 
-    public void RunOnHitStatusInfluence(ref HitParameter hitParameter)
+    /// <returns>피격을 없던 것으로 하면 true.</returns>
+    public bool RunOnHitStatusInfluence(ref HitParameter hitParameter)
     {
-        if (!IsAlive())
-        {
-            return;
-        }
-
         Debug.Assert(influenceInfo != null);
-        influenceInfo.RunOnHitStatusInfluence(ref hitParameter);
+        return influenceInfo.RunOnHitStatusInfluence(ref hitParameter);
     }
 
     public virtual void ChangeMoveSpeed(float value)

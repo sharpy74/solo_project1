@@ -27,12 +27,18 @@ public class ByDistance : SearchMethod
     public override void Run(WorldObject caster, List<WorldObject> results)
     {
         WorldObject result = SearchMethodFuncs.SearchWorldObjectOrNull(caster.transform.position, layer, range, SearchMethodFuncs.NearComparer);
-        results.Add(result);
+        if (result != null)
+        {
+            results.Add(result);
+        }
     }
 
     public override void Run(WorldObject caster, HashSet<int> ignoreInstanceID, List<WorldObject> results)
     {
         WorldObject result = SearchMethodFuncs.SearchWorldObjectOrNull(caster.transform.position, layer, range, ignoreInstanceID, SearchMethodFuncs.NearComparer);
-        results.Add(result);
+        if (result != null)
+        {
+            results.Add(result);
+        }
     }
 }

@@ -2,7 +2,7 @@ using UnityEngine;
 
 public class Knockback : StatusInfluence
 {
-    private Vector3 knockbackForce;
+    private BattleUnit battleUnit;
 
     public override StatusInfluenceType InfluenceType => StatusInfluenceType.Knockback;
 
@@ -12,10 +12,14 @@ public class Knockback : StatusInfluence
     {
         base.OnStart(unit, caster, data);
 
-        Vector3 direction = (owner.transform.position - caster.transform.position).normalized;
+        battleUnit = unit as BattleUnit;
+        Debug.Assert(battleUnit != null);
 
-        knockbackForce = direction * data.value;
-        owner.Rigidbody.AddForce(knockbackForce, ForceMode.VelocityChange);
+        Vector3 direction = owner.transform.position - caster.transform.position;
+        direction.y = 0.0f;
+
+        // 실제 이동은 스턴 상태가 한다.
+        battleUnit.SetKnockbackVelocity(direction.normalized * data.value);
         owner.Status.SetKnockbackState(true);
     }
 
@@ -26,8 +30,7 @@ public class Knockback : StatusInfluence
 
     protected override void OnEnd()
     {
-        owner.Rigidbody.linearVelocity = Vector3.zero;
-        owner.Rigidbody.angularVelocity = Vector3.zero;
+        battleUnit.SetKnockbackVelocity(Vector3.zero);
 
         owner.Status.SetKnockbackState(false);
     }

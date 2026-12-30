@@ -20,3 +20,10 @@ public enum ActionParameterType
     MeleeHit,
     Length,
 }
+
+/// <summary>액션이 상태이상을 거는 대상.</summary>
+public enum StatusApplyTarget
+{
+    SearchResult,
+    HitTarget,
+}

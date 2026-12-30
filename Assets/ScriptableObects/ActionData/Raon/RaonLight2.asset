@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5048f532da6623e469a9c2f69ee8c35a, type: 3}
+  m_Name: RaonLight2
+  m_EditorClassIdentifier: Assembly-CSharp::DefaultActionDataSO
+  isSelfExecuted: 1
+  searchMethodType: 1
+  searchMethod:
+    range: 3
+    layer:
+      serializedVersion: 2
+      m_Bits: 128
+  searchIgnoreCaster: 0
+  coolTime: 0
+  actionResourceType: 0
+  actionResource: 0
+  actionParameters:
+  - {fileID: 11400000, guid: 2ddc672da4033764d8f5724ac8e74999, type: 2}
+  runDelay: 0
+  duration: 0.76
+  nextActionTime: 0.42
+  icon:
+    m_AssetGUID: 
+    m_SubObjectName: 
+    m_SubObjectType: 
+    m_SubObjectGUID: 
+    m_EditorAssetChanged: 0
+    assetName: 
+  _afterActionSO: {fileID: 0}

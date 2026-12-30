@@ -28,12 +28,10 @@ namespace EnemyState
         {
         }
 
-        public override void OnCollisionEnter(WorldObject target)
-        {
-        }
-
         public override void OnEnd()
         {
+            // 끝까지 실행했으면 이미 멈춰 있다.
+            ownerBase.StopCurrentAction();
         }
     }
 }

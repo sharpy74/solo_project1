@@ -16,37 +16,7 @@ namespace EnemyState
 
         public override void OnFixedUpdate(float fixedDeltaTime)
         {
-        }
-
-        public override void OnCollisionEnter(WorldObject target)
-        {
-            if (ownerBase.Status.StatusAttributes.Knockback)
-            {
-                int targetLayer = target.gameObject.layer;
-                if (targetLayer == LayerMaskCached.Player)
-                {
-                    return;
-                }
-
-                //float atk = GameManager.Instance.GlobalVariables.UnitStatusGlobalVariables.KnockbackCollisionAtk;
-                //{
-                //    StatusAttributes statusAttributes = ownerBase.Status.StatusAttributes;
-                //    HitParameter parameter = new HitParameter(atk, statusAttributes.DefT0, statusAttributes.DefT1, 1.0f, 1.0f, 0);
-                //    ownerBase.OnHit(ref parameter);
-                //}
-                
-
-                if (targetLayer == LayerMaskCached.Enemy)
-                {
-                    //StatusAttributes statusAttributes = target.Status.StatusAttributes;
-                    //HitParameter parameter = new HitParameter(atk, statusAttributes.DefT0, statusAttributes.DefT1, 1.0f, 1.0f, 0);
-                    //target.OnHit(ref parameter);
-                }
-                else if (targetLayer == LayerMaskCached.Obstacle)
-                {
-                    ownerBase.Status.SetKnockbackState(false);
-                }
-            }
+            ownerBase.MoveByKnockback(fixedDeltaTime);
         }
 
         public override void OnEnd()

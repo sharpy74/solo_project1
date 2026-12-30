@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5048c71c329e6c1419fb849d31e6181e, type: 3}
+  m_Name: TrainingDummyStatusStat
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyStatusStat
+  _hp: 300
+  _atk: 0
+  _defT0: 0
+  _criticalRate: 0
+  _criticalDamage: 0
+  _healMultiplier: 1
+  _moveSpeed: 0
+  _rotate: 0
+  _actionDatas: []

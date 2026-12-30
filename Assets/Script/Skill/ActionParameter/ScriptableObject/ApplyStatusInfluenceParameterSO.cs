@@ -15,5 +15,8 @@ public class ApplyStatusInfluenceParameterSO : ActionParameterSO
     [SerializeField] private float value;
     public float Value => value;
 
+    [SerializeField] private StatusApplyTarget applyTarget;
+    public StatusApplyTarget ApplyTarget => applyTarget;
+
     public override ActionParameterType ActionParameterType => ActionParameterType.ApplyStatusInfluence;
 }

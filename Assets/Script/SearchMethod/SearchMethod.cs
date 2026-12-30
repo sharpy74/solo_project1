@@ -28,6 +28,7 @@ public struct SearchMethodProperty
     }
 }
 
+/// <summary>주변의 살아 있는 대상을 찾는다.</summary>
 public static class SearchMethodFuncs
 {
     private static Collider[] colliders = new Collider[256];
@@ -55,25 +56,27 @@ public static class SearchMethodFuncs
             return null;
         }
 
-        DetectableComponent detectableComponent = colliders[0].GetComponent<DetectableComponent>();
-        Debug.Assert(detectableComponent != null);
-        WorldObject result = detectableComponent.WorldObject;
-        Debug.Assert(result != null);
-        float sqrMagnitude = (position - result.transform.position).sqrMagnitude;
+        WorldObject result = null;
+        float sqrMagnitude = 0.0f;
 
-        for (int i = 1; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            detectableComponent = colliders[i].GetComponent<DetectableComponent>();
+            DetectableComponent detectableComponent = colliders[i].GetComponent<DetectableComponent>();
             Debug.Assert(detectableComponent != null);
             WorldObject worldObject = detectableComponent.WorldObject;
             Debug.Assert(worldObject != null);
+            if (!worldObject.IsAlive())
+            {
+                continue;
+            }
+
             if (ignoreInstanceID != null && ignoreInstanceID.Contains(worldObject.GetInstanceID()))
             {
                 continue;
             }
 
             float compareValue = (position - worldObject.transform.position).sqrMagnitude;
-            if (distanceComparer.Compare(sqrMagnitude, compareValue) < 0)
+            if (result == null || distanceComparer.Compare(compareValue, sqrMagnitude) < 0)
             {
                 result = worldObject;
                 sqrMagnitude = compareValue;
@@ -94,8 +97,13 @@ public static class SearchMethodFuncs
 
         for (int i = 0; i < count; i++)
         {
-            DetectableComponent detectableComponent = colliders[0].GetComponent<DetectableComponent>();
+            DetectableComponent detectableComponent = colliders[i].GetComponent<DetectableComponent>();
+            Debug.Assert(detectableComponent != null);
             WorldObject worldObject = detectableComponent.WorldObject;
+            if (!worldObject.IsAlive())
+            {
+                continue;
+            }
 
             if (ignoreInstanceID != null && ignoreInstanceID.Contains(worldObject.GetInstanceID()))
             {

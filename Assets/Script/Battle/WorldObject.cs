@@ -32,8 +32,10 @@ public abstract class WorldObject : MonoBehaviour
         return Status.IsAlive();
     }
 
-    public virtual void OnHit(ref HitParameter hitParameter)
+    /// <returns>명중했으면 true. 무적이거나 이미 죽었으면 false 이고, 맞지 않은 것으로 처리한다.</returns>
+    public virtual bool OnHit(ref HitParameter hitParameter)
     {
+        return false;
     }
 
     public virtual void OnHeal(int value)

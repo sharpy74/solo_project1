@@ -44,7 +44,7 @@ Rigidbody:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3788370613835323148}
   serializedVersion: 5
-  m_Mass: 1
+  m_Mass: 25
   m_LinearDamping: 0
   m_AngularDamping: 0
   m_CenterOfMass: {x: 0, y: 0, z: 0}
@@ -59,7 +59,7 @@ Rigidbody:
   m_ImplicitCom: 1
   m_ImplicitTensor: 1
   m_UseGravity: 0
-  m_IsKinematic: 0
+  m_IsKinematic: 1
   m_Interpolate: 1
   m_Constraints: 116
   m_CollisionDetection: 0
@@ -102,7 +102,6 @@ MonoBehaviour:
   colliderComponent: {fileID: 8735326078479469571}
   animator: {fileID: 4661265433315769193}
   _stat: {fileID: 11400000, guid: 330cb176570a1b947a51c0b1df5f56d7, type: 2}
-  _hitApplyDotValue: 0.5
 --- !u!114 &994270124841715527
 MonoBehaviour:
   m_ObjectHideFlags: 0

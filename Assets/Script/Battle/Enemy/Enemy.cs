@@ -1,7 +1,4 @@
-using Cysharp.Threading.Tasks;
 using EnemyState;
-using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -20,14 +17,16 @@ public readonly struct NavMeshAgentProperty
 public class Enemy : BattleUnit
 {
     [SerializeField] private EnemyStatusStat stat;
-    [SerializeField] private float _hitApplyDotValue;
 
     [SerializeField] private NavMeshAgent agent;
-    public override float AccelerationRatio => 1.0f;
 
+    [Tooltip("맞은 순간 밝아지는 모델. 비워 두면 깜빡이지 않는다.")]
+    [SerializeField] private Renderer[] _hitFlashRenderers = System.Array.Empty<Renderer>();
+    private HitFlash hitFlash;
+
+    /// <summary>쫓아가는 대상. 정해지지 않았으면 null 이고 제자리에 서 있는다(의도된 상태).</summary>
     public WorldObject Target { get; private set; }
-
-    private Action<BaseActionData> onActionEnd;
+    public bool HasTarget => Target != null;
 
     public override void Init(string assetName)
     {
@@ -40,8 +39,7 @@ public class Enemy : BattleUnit
         BehaviourController.SetBehaviourState(UnitState.Idle);
 
         Status = new EnemyStatus(this, stat);
-        rigidBody.mass = Status.StatusAttributes.Weight;
-        onActionEnd = OnActionEnd;
+        hitFlash = new HitFlash(_hitFlashRenderers);
 
         agent.updatePosition = false;
         agent.updateRotation = true;
@@ -51,16 +49,7 @@ public class Enemy : BattleUnit
     {
         base.OnStart();
 
-        {
-            BaseActionDataSO[] actionDataSOs = stat.ActionDatas;
-            int actionDataCount = actionDataSOs.Length;
-            actionDatas = new List<BaseActionData>(actionDataCount);
-            for (int i = 0; i < actionDataCount; i++)
-            {
-                BaseActionData actionData = ActionDataPool.GetActionData(this, actionDataSOs[i]);
-                actionDatas.Add(actionData);
-            }
-        }
+        CreateActionDatas(stat);
 
         ResetAgentProperty(new NavMeshAgentProperty(Status.StatusAttributes.MoveSpeed, 
                                                     Status.StatusAttributes.RotateSpeed));
@@ -73,7 +62,9 @@ public class Enemy : BattleUnit
     public override void OnUpdate(float deltaTime)
     {
         base.OnUpdate(deltaTime);
+        hitFlash.OnUpdate(deltaTime);
         BehaviourController.OnUpdate(deltaTime);
+        UpdateCurrentAction(deltaTime);
     }
 
     public override void OnFixedUpdate(float fixedDeltaTime)
@@ -87,59 +78,31 @@ public class Enemy : BattleUnit
         agent.enabled = isEnable;
     }
 
-    public void ChaseTarget()
+    /// <summary>목표를 향해 걷는다. FixedUpdate 에서 부른다.</summary>
+    public void ChaseTarget(float fixedDeltaTime)
     {
         agent.SetDestination(Target.transform.position);
         agent.nextPosition = rigidBody.position;
 
-        Vector3 moveStep = transform.forward * Status.StatusAttributes.MoveSpeed;
-        rigidBody.linearVelocity = moveStep;
+        Move(transform.forward * (Status.StatusAttributes.MoveSpeed * fixedDeltaTime));
     }
 
-    protected override bool IsHitAble(WorldObject target, out int weightOffset)
+    public override bool OnHit(ref HitParameter hitParameter)
     {
-        weightOffset = 0;
-        if (target.gameObject.layer != LayerMaskCached.Player)
+        if (!base.OnHit(ref hitParameter))
         {
             return false;
         }
 
-        //UnitStatusGlobalVariables values = GameManager.Instance.GlobalVariables.UnitStatusGlobalVariables;
-        //weightOffset = Status.StatusAttributes.Weight - target.Status.StatusAttributes.Weight;
-        //if (weightOffset <= values.ApplyKnockbackValue)
-        //{
-        //    return false;
-        //}
-
-        float dot = Vector3.Dot(transform.forward, Vector3.Normalize(target.transform.position - transform.position));
-        if (dot < _hitApplyDotValue)
-        {
-            return false;
-        }
-
+        hitFlash.Play();
         return true;
     }
 
-    public override void OnHit(ref HitParameter hitParameter)
-    {
-        base.OnHit(ref hitParameter);
-
-        if (IsAlive())
-        {
-        }
-        else
-        {
-            BehaviourController.SetBehaviourState(UnitState.Dead);
-        }
-    }
     public override void UpdateActionDatas(float deltaTime)
     {
-        int loopCount = actionDatas.Count;
-        for (int i = 0; i < loopCount; i++)
-        {
-            actionDatas[i].OnUpdate(deltaTime, Status.GetHaste());
-        }
+        base.UpdateActionDatas(deltaTime);
 
+        int loopCount = actionDatas.Count;
         for (int i = 0; i < loopCount; i++)
         {
             if (TryExecuteAction(actionDatas[i]))
@@ -149,67 +112,9 @@ public class Enemy : BattleUnit
         }
     }
 
-    public override bool TryExecuteAction(BaseActionData actionData)
-    {
-        if (actionData.IsExecuteAble())
-        {
-            if (actionData.IsSelfExecuted)
-            {
-                if (actionData.SearchActionTarget())
-                {
-                    BehaviourController.SetBehaviourState(UnitState.Action);
-                    actionData.Execute(this, onActionEnd).Forget();
-                    return true;
-                }
-            }
-            else
-            {
-                Entitys entity = GameManager.Instance.SceneInstance<Battle>().Entity;
-                ActionObject actionObject = entity.GetActionObect(this, actionData);
-                actionObject.Run();
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void OnActionEnd(BaseActionData actionData)
-    {
-        BaseActionDataSO afterActionSO = actionData.AfterActionSO;
-        if (afterActionSO == null)
-        {
-            BehaviourController.SetBehaviourState(UnitState.Idle);
-        }
-        else
-        {
-            BaseActionData afterAction = ActionDataPool.GetActionData(this, afterActionSO);
-            if (!TryExecuteAction(afterAction))
-            {
-                afterAction.DecreaseRefCount();
-            }
-        }
-    }
-
     public void ResetAgentProperty(NavMeshAgentProperty property)
     {
         agent.speed = property.speed;
         agent.angularSpeed = property.rotateSpeed;
-    }
-
-    public override void Release()
-    {
-        base.Release();
-
-        int actionDataCount = actionDatas.Count;
-        for (int i = 0; i < actionDataCount; i++)
-        {
-            actionDatas[i].DecreaseRefCount();
-        }
-
-        int collisionActionsCount = collisionActions.Count;
-        for (int i = 0; i < collisionActionsCount; i++)
-        {
-            collisionActions[i].DecreaseRefCount();
-        }
     }
 }

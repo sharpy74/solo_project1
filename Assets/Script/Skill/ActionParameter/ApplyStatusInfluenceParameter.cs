@@ -4,21 +4,41 @@ using UnityEngine;
 public class ApplyStatusInfluenceParameter : ActionParameter
 {
     private AddStatusInfluenceData addStatusInfluenceData;
+    private StatusApplyTarget applyTarget;
 
     public override ActionParameterType ActionParameterType => ActionParameterType.ApplyStatusInfluence;
 
     public override void ResetVariables(ActionParameterSO data)
     {
+        base.ResetVariables(data);
+
         ApplyStatusInfluenceParameterSO applyStatusInfluence = data as ApplyStatusInfluenceParameterSO;
+        Debug.Assert(applyStatusInfluence != null);
+
         addStatusInfluenceData = new AddStatusInfluenceData(applyStatusInfluence);
+        applyTarget = applyStatusInfluence.ApplyTarget;
     }
 
-    protected override void RunAction_Impl(WorldObject caster, List<WorldObject> targets)
+    protected override void OnStart(BaseActionData action)
     {
+        if (applyTarget != StatusApplyTarget.SearchResult)
+        {
+            return;
+        }
+
+        IReadOnlyList<WorldObject> targets = action.Targets;
         int loopCount = targets.Count;
         for (int i = 0; i < loopCount; i++)
         {
-            targets[i].Status.ApplyStatusInfluence(caster, addStatusInfluenceData);
+            targets[i].Status.ApplyStatusInfluence(action.Caster, addStatusInfluenceData);
+        }
+    }
+
+    public override void OnHitTarget(BaseActionData action, WorldObject attacker, WorldObject target)
+    {
+        if (applyTarget == StatusApplyTarget.HitTarget)
+        {
+            target.Status.ApplyStatusInfluence(attacker, addStatusInfluenceData);
         }
     }
 }

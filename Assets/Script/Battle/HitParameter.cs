@@ -1,44 +1,28 @@
 using UnityEngine;
 
+/// <summary>공격 한 번의 값. 피해는 맞는 쪽의 방어력을 받아 계산한다.</summary>
 public readonly struct HitParameter
 {
     public readonly float atk;
-    public readonly float defT0;
-    public readonly float defT1;
-
     public readonly float damageMultiplier;
 
-    public readonly float accelerationRatio;
-    public readonly int weightOffset;
+    /// <summary>크리티컬이면 추가 피해 비율, 아니면 0.</summary>
+    public readonly float criticalDamage;
 
-    public HitParameter(StatusAttributes statusAttributes, float damageMultiplier, float accelerationRatio, int weightOffset)
-    {
-        atk = statusAttributes.Atk;
-        defT0 = statusAttributes.DefT0;
-        defT1 = statusAttributes.DefT1;
-
-        this.damageMultiplier = damageMultiplier;
-        this.accelerationRatio = accelerationRatio;
-        this.weightOffset = weightOffset;
-    }
-
-    public HitParameter(float atk, float defT0, float defT1, float damageMultiplier, float accelerationRatio, int weightOffset)
+    public HitParameter(float atk, float damageMultiplier, float criticalDamage)
     {
         this.atk = atk;
-        this.defT0 = defT0;
-        this.defT1 = defT1;
-
         this.damageMultiplier = damageMultiplier;
-        this.accelerationRatio = accelerationRatio;
-        this.weightOffset = weightOffset;
+        this.criticalDamage = criticalDamage;
     }
 
-    public int GetDamage()
+    /// <param name="def">맞는 쪽의 방어력.</param>
+    /// <returns>최소 1.</returns>
+    public int GetDamage(float def)
     {
-        float value = (atk - defT0) * damageMultiplier;
-        value -= value * defT1;
-        value *= Mathf.Clamp01(accelerationRatio);
+        float value = atk * damageMultiplier * (1.0f + criticalDamage);
+        value -= def;
 
-        return Mathf.CeilToInt(value);
+        return Mathf.Max(1, Mathf.RoundToInt(value));
     }
 }

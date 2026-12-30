@@ -1,11 +1,15 @@
 using System.Collections.Generic;
-using System.Threading;
 using UnityEngine;
 
 public class RandomActionData : BaseActionData
 {
     private List<ActionParameter> _actionParameters = new List<ActionParameter>(8);
     private List<int> _actionWeights = new List<int>(8);
+
+    // 실행할 때마다 하나를 고른다. 실행 중에만 쓴다.
+    private ActionParameter selectedParameter;
+
+    protected override float ActEndTime => selectedParameter.EndTime;
 
     public override ActionDataType ActionDataType => ActionDataType.Random;
 
@@ -30,39 +34,49 @@ public class RandomActionData : BaseActionData
             _actionWeights.Add(actionWeights[i]);
         }
 
+        Debug.Assert(_actionParameters.Count > 0);
         Debug.Assert(_actionParameters.Count == _actionWeights.Count);
     }
 
-    protected override float RunActions(WorldObject caster, List<WorldObject> searchResult)
+    protected override void StartActions()
     {
-        float duration = 0.0f;
-        int actionWeights = _actionWeights.Count;
+        selectedParameter = SelectParameter();
+        selectedParameter.Prepare();
+        owner.RunAnimation(selectedParameter.AnimationName);
+    }
+
+    protected override void UpdateActions(float actionTime)
+    {
+        selectedParameter.OnUpdate(this, actionTime);
+    }
+
+    protected override void NotifyHit(WorldObject attacker, WorldObject target)
+    {
+        selectedParameter.OnHitTarget(this, attacker, target);
+    }
+
+    private ActionParameter SelectParameter()
+    {
+        int weightCount = _actionWeights.Count;
 
         int totalWeights = 0;
-        for (int i = 0; i < actionWeights; i++)
+        for (int i = 0; i < weightCount; i++)
         {
             totalWeights += _actionWeights[i];
         }
 
         int weight = Random.Range(0, totalWeights);
-
-        int actionParameterCount = _actionParameters.Count;
-
-        CancellationToken token = cancelToken.Token;
-        for (int i = 0; i < actionParameterCount; i++)
+        for (int i = 0; i < weightCount; i++)
         {
             weight -= _actionWeights[i];
             if (weight < 0)
             {
-                ActionParameter actionParameter = _actionParameters[i];
-                duration = actionParameter.RunDelay + actionParameter.Duration;
-
-                actionParameter.RunAction(caster, searchResult, token);
-                owner.RunAnimation(actionParameter.AnimationName);
+                return _actionParameters[i];
             }
         }
 
-        return duration;
+        Debug.Assert(false, "가중치의 합은 0 보다 커야 합니다.");
+        return _actionParameters[0];
     }
 
     protected override void Release()
@@ -77,5 +91,6 @@ public class RandomActionData : BaseActionData
         _actionParameters.Clear();
 
         _actionWeights.Clear();
+        selectedParameter = null;
     }
 }

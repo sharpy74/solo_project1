@@ -9,22 +9,19 @@ public class StatusAttributes
     public float Atk { get; private set; }
     public float DefT0 { get; private set; }
 
-    private ClampValuePair<float, float> defT1;
-    public float DefT1 => defT1.ClampValue;
+    /// <summary>크리티컬이 될 확률. 0 ~ 1.</summary>
+    public float CriticalRate { get; private set; }
 
-    public float CollisionDamageMultiplier { get; private set; }
+    /// <summary>크리티컬일 때 추가되는 피해 비율. 0.5 면 1.5배.</summary>
+    public float CriticalDamage { get; private set; }
+
     public float HealMultiplier { get; private set; }
 
     public int StunCount { get; private set; }
     public bool Knockback { get; private set; }
 
-    public int Weight { get; private set; }
-
-    private ClampValuePair<float, float> moveSpeed;
-    public float MoveSpeed => moveSpeed.ClampValue;
-
-    private ClampValuePair<float, float> rotateSpeed;
-    public float RotateSpeed => rotateSpeed.ClampValue;
+    public float MoveSpeed { get; private set; }
+    public float RotateSpeed { get; private set; }
 
     public ClampValuePair<float, float> haste;
     public float Haste => haste.ClampValue;
@@ -35,17 +32,16 @@ public class StatusAttributes
         Atk = stat.Atk;
 
         DefT0 = stat.DefT0;
-        defT1 = new ClampValuePair<float, float>(stat.DefT1, stat.DefT1);
 
-        CollisionDamageMultiplier = stat.CollisionDamageMultiplier;
+        CriticalRate = stat.CriticalRate;
+        CriticalDamage = stat.CriticalDamage;
+
         HealMultiplier = stat.HealMultiplier;
 
         Knockback = false;
 
-        Weight = stat.Weight;
-
-        moveSpeed = new ClampValuePair<float, float>(stat.MoveSpeed, stat.MoveSpeed);
-        rotateSpeed = new ClampValuePair<float, float>(stat.Rotate, stat.Rotate);
+        MoveSpeed = stat.MoveSpeed;
+        RotateSpeed = stat.Rotate;
         haste = new ClampValuePair<float, float>();
         StunCount = 0;
     }
@@ -55,6 +51,13 @@ public class StatusAttributes
         return Hp > 0;
     }
 
+    /// <summary>크리티컬인지 정한다. 공격이 명중할 때마다 부른다.</summary>
+    /// <returns>크리티컬이면 추가 피해 비율, 아니면 0.</returns>
+    public float RollCriticalDamage()
+    {
+        return Random.value < CriticalRate ? CriticalDamage : 0.0f;
+    }
+
     public void ApplyDamage(int damage, out int trueDamage)
     {
         Hp -= damage;
@@ -62,7 +65,7 @@ public class StatusAttributes
         trueDamage = damage;
         if (Hp < 0)
         {
-            trueDamage -= Hp;
+            trueDamage += Hp;
             Hp = 0;
         }
     }
@@ -81,20 +84,7 @@ public class StatusAttributes
 
     public void ChangeMoveSpeed(float value)
     {
-        float computeVal = moveSpeed.OrigianlValue + value;
-        float clampVal = computeVal;
-
-        //UnitStatusGlobalVariables variables = GameManager.Instance.GlobalVariables.UnitStatusGlobalVariables;
-        //if (clampVal < variables.MinMoveSpeed)
-        //{
-        //    clampVal = variables.MinMoveSpeed;
-        //}
-        //else if (clampVal > variables.MaxMoveSpeed)
-        //{
-        //    clampVal = variables.MaxMoveSpeed;
-        //}
-
-        moveSpeed = new ClampValuePair<float, float>(computeVal, clampVal);
+        MoveSpeed += value;
     }
 
     public void IncreaseStunCount()

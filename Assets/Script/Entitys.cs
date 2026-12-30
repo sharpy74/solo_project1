@@ -4,7 +4,6 @@ using UnityEngine;
 public class Entitys
 {
     private AssetCache assetCache;
-    private List<BattleUnit> activeBattleUnits;
 
     private Dictionary<string, List<BattleUnit>> units;
 
@@ -12,7 +11,8 @@ public class Entitys
 
     private List<StatusInfluence>[] statusInfluencePool;
 
-    private List<ActionObject> actionObjects;
+    private List<ActionObject> activeActionObjects;
+    private List<ActionObject> actionObjectPool;
 
     private Transform entityRoot;
 
@@ -25,10 +25,10 @@ public class Entitys
         ActionDataPool.Init();
         ActionParameterPool.Init();
 
-        activeBattleUnits = new List<BattleUnit>(512);
         units = new Dictionary<string, List<BattleUnit>>(8);
 
-        actionObjects = new List<ActionObject>(64);
+        activeActionObjects = new List<ActionObject>(64);
+        actionObjectPool = new List<ActionObject>(64);
 
         {
             int searchMethodTypeCount = (int)SearchMethodType.Length;
@@ -58,43 +58,30 @@ public class Entitys
     {
     }
 
+    /// <summary>소환된 공격을 갱신한다. 유닛은 팀이 갱신한다. 이번 프레임에 소환된 공격도 바로 진행하도록 팀 다음에 부른다.</summary>
     public void OnUpdate(float deltaTime)
     {
-        int loopCount = activeBattleUnits.Count;
-        for (int i = 0; i < loopCount; i++)
-        {
-            BattleUnit battleUnit = activeBattleUnits[i];
-            if (battleUnit.IsAlive())
-            {
-                battleUnit.OnUpdate(deltaTime);
-            }
-        }
+        UpdateActionObjects(deltaTime);
     }
 
-    public void OnFixedUpdate(float fixedDeltaTime)
-    {
-        int loopCount = activeBattleUnits.Count;
-        for (int i = 0; i < loopCount; i++)
-        {
-            BattleUnit battleUnit = activeBattleUnits[i];
-            if (battleUnit.IsAlive())
-            {
-                battleUnit.OnFixedUpdate(fixedDeltaTime);
-            }
-        }
-    }
-
-    /// <summary>만든 유닛을 모두 정리하고 파괴한다. 유닛이 액션을 반납하므로 씬의 에셋을 해제하기 전에 부른다.</summary>
+    /// <summary>소환된 공격과 풀을 정리한다. 전투에 나온 유닛은 팀이 먼저 반납한다. 씬의 에셋을 해제하기 전에 부른다.</summary>
     public void Release()
     {
-        int activeCount = activeBattleUnits.Count;
-        for (int i = 0; i < activeCount; i++)
+        int activeObjectCount = activeActionObjects.Count;
+        for (int i = 0; i < activeObjectCount; i++)
         {
-            BattleUnit battleUnit = activeBattleUnits[i];
-            battleUnit.Release();
-            assetCache.DestroyInstantiateObj(battleUnit.gameObject);
+            ActionObject actionObject = activeActionObjects[i];
+            actionObject.Release();
+            assetCache.DestroyInstantiateObj(actionObject.gameObject);
         }
-        activeBattleUnits.Clear();
+        activeActionObjects.Clear();
+
+        int pooledObjectCount = actionObjectPool.Count;
+        for (int i = 0; i < pooledObjectCount; i++)
+        {
+            assetCache.DestroyInstantiateObj(actionObjectPool[i].gameObject);
+        }
+        actionObjectPool.Clear();
 
         // 풀에서 기다리는 유닛은 시작한 적이 없어 반납할 것이 없다.
         foreach (List<BattleUnit> pooledUnits in units.Values)
@@ -109,7 +96,7 @@ public class Entitys
     }
 
     #region BattleUnit
-    /// <summary>플레이어를 생성하고 갱신 대상에 넣는다. 부를 때마다 새로 만들므로 같은 에셋으로 여러 명을 만들 수 있다.</summary>
+    /// <summary>플레이어를 생성한다. 팀에 등록해야 갱신된다. 부를 때마다 새로 만들므로 같은 에셋으로 여러 명을 만들 수 있다.</summary>
     /// <returns>Init 과 OnStart 가 끝난 플레이어. 생성하지 못하면 null 이고, 오류 로그는 AssetCache 가 남긴다.</returns>
     public Player CreatePlayerOrNull(string assetName)
     {
@@ -122,19 +109,26 @@ public class Entitys
         Player player = obj.GetComponent<Player>();
         player.Init(assetName);
 
-        activeBattleUnits.Add(player);
         player.OnStart();
         return player;
     }
 
+    /// <summary>전투에 나온 유닛을 정리하고 파괴한다. 팀이 멤버를 반납할 때 부른다.</summary>
+    public void DestroyBattleUnit(BattleUnit unit)
+    {
+        unit.Release();
+        assetCache.DestroyInstantiateObj(unit.gameObject);
+    }
+
     /// <summary>
+    /// 미리 만들어 둔 유닛을 풀에서 꺼내 전장에 놓는다. 팀에 등록해야 갱신된다.
     /// 게임 내에서 사용할 데이터는 미리 생성하고 들어가게 적용
     /// 가능한 async로 인한 일부 데이터가 안보이는 경우 자체를 아예 없애려면 이러한 방법이 좋아보임..
     /// </summary>
     /// <typeparam name="T"></typeparam>
     /// <param name="assetName"></param>
     /// <returns></returns>
-    public T CreateBattleUnit<T>(string assetName) where T : BattleUnit
+    public T CreateBattleUnit<T>(string assetName, Vector3 position, Quaternion rotation) where T : BattleUnit
     {
         this.units.TryGetValue(assetName, out List<BattleUnit> units);
         Debug.Assert(units.Count > 0);
@@ -142,9 +136,11 @@ public class Entitys
         BattleUnit unit = units[^1];
         Debug.Assert(unit != null);
         units.RemoveAt(units.Count - 1);
+
+        // 켠 뒤에 옮기면 Rigidbody 보간이 원래 위치로 되돌리므로 켜기 전에 옮긴다.
+        unit.transform.SetPositionAndRotation(position, rotation);
         unit.gameObject.SetActive(true);
 
-        activeBattleUnits.Add(unit);
         unit.OnStart();
 
         if (units.Count < 8)
@@ -153,6 +149,13 @@ public class Entitys
         }
 
         return unit as T;
+    }
+
+    /// <summary>적을 미리 만들어 풀에 넣는다. CreateBattleUnit 으로 꺼내 쓴다.</summary>
+    /// <returns>로드되지 않은 에셋이면 false. 오류 로그는 AssetCache 가 남긴다.</returns>
+    public bool TryPrepareEnemies(string assetName, int count)
+    {
+        return TryCreateBattleUnits(assetName, count);
     }
 
     /// <returns>로드되지 않은 에셋이면 false. 오류 로그는 AssetCache 가 남긴다.</returns>
@@ -195,7 +198,7 @@ public class Entitys
     private void OnCreateActionObject(GameObject obj)
     {
         ActionObject actionobject = obj.GetComponent<ActionObject>();
-        actionObjects.Add(actionobject);
+        actionObjectPool.Add(actionobject);
     }
     #endregion
 
@@ -294,27 +297,43 @@ public class Entitys
     public ActionObject GetActionObect(BattleUnit owner, BaseActionData baseActionData)
     {
         ActionObject actionObject = null;
-        int count = actionObjects.Count;
+        int count = actionObjectPool.Count;
         if (count > 0)
         {
-            actionObject = actionObjects[^1];
-            actionObjects.RemoveAt(count - 1);
+            actionObject = actionObjectPool[^1];
+            actionObjectPool.RemoveAt(count - 1);
         }
         else
         {
-            GameObject obj = assetCache.Instantiate("ActionObject", entityRoot);
+            GameObject obj = assetCache.Instantiate(ActionObjectKey, entityRoot);
             actionObject = obj.GetComponent<ActionObject>();
             actionObject.Init();
         }
         actionObject.ResetVariables(owner, baseActionData);
+        activeActionObjects.Add(actionObject);
 
         return actionObject;
     }
 
-    public void ReleaseActionObject(ActionObject actionObject)
+    /// <summary>소환된 공격을 진행하고, 끝난 것은 풀로 돌려보낸다.</summary>
+    private void UpdateActionObjects(float deltaTime)
     {
-        actionObject.Release();
-        actionObjects.Add(actionObject);
+        // 진행하는 동안 후속 공격이 뒤에 추가될 수 있다.
+        for (int i = 0; i < activeActionObjects.Count;)
+        {
+            ActionObject actionObject = activeActionObjects[i];
+            actionObject.OnUpdate(deltaTime);
+
+            if (actionObject.IsInUse)
+            {
+                ++i;
+            }
+            else
+            {
+                activeActionObjects.RemoveAt(i);
+                actionObjectPool.Add(actionObject);
+            }
+        }
     }
     #endregion
 }

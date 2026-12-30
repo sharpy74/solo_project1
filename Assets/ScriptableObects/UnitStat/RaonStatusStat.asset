@@ -15,11 +15,19 @@ MonoBehaviour:
   _hp: 100
   _atk: 10
   _defT0: 0
-  _defT1: 0
-  _collisionDamageMultiplier: 1
+  _criticalRate: 0.05
+  _criticalDamage: 0.5
   _healMultiplier: 1
   _moveSpeed: 1.2
   _rotate: 540
-  _weight: 25
-  _collisionActions: []
   _actionDatas: []
+  _lightAttacks:
+  - {fileID: 11400000, guid: 2cb80e6e5edd8a2499e5c9391817095c, type: 2}
+  - {fileID: 11400000, guid: 2533faeca732a3e4c830f3a5a5d4f559, type: 2}
+  - {fileID: 11400000, guid: cb49e8f91a5ed654b89d7a2582af7a62, type: 2}
+  - {fileID: 11400000, guid: 0feb6898523f27d4eac6403d6b3906d8, type: 2}
+  _heavyAttack: {fileID: 11400000, guid: 829bfb6bb5b42844abcade1c90eff8ff, type: 2}
+  _heavyHoldTime: 0.25
+  _comboKeepTime: 0.5
+  _attackApproachSpeed: 8
+  _attackApproachDistance: 1

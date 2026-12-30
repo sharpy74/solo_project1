@@ -7,8 +7,21 @@ public class Battle : SceneInstance
     // TODO: 파티 편성이 생기면 편성 데이터로 바꾼다.
     private static readonly string[] partyAssetNames = { "Raon", "Raon" };
 
+    // 공격을 시험할 허수아비.
+    // TODO: 적 AI 와 웨이브가 생기면 스테이지 데이터로 바꾼다.
+    private const int EnemyPoolCount = 16;
+    private const int EnemyTeamCapacity = 64;
+    private static readonly string[] enemyAssetNames = { "TrainingDummy" };
+    private static readonly Vector3[] dummyPositions =
+    {
+        new Vector3(0.0f, 0.0f, 4.0f),
+        new Vector3(-1.5f, 0.0f, 4.5f),
+        new Vector3(3.0f, 0.0f, 6.0f),
+    };
+
     public Entitys Entity { get; private set; }
-    public BattleTeam Team { get; private set; }
+    public PlayerTeam PlayerTeam { get; private set; }
+    public BattleTeam<Enemy> EnemyTeam { get; private set; }
     private Transform entityRoot;
 
     public override void PreLoad()
@@ -19,11 +32,12 @@ public class Battle : SceneInstance
         Debug.Assert(entityRoot != null);
         Entity = new Entitys(entityRoot);
 
-        Team = new BattleTeam(MainCam.GetComponent<BattleCamera>());
+        PlayerTeam = new PlayerTeam(Entity, MainCam.GetComponent<BattleCamera>());
+        EnemyTeam = new BattleTeam<Enemy>(Entity, EnemyTeamCapacity);
 
         CommandSystem.OnEnterScene(this);
 
-        assetLoader = new BattleSceneAssetLoader(new BattleLoadParameter(partyAssetNames));
+        assetLoader = new BattleSceneAssetLoader(new BattleLoadParameter(partyAssetNames, enemyAssetNames));
         LoadAsync().Forget();
     }
 
@@ -37,7 +51,7 @@ public class Battle : SceneInstance
         Debug.Assert(loadingUI != null);
 
         // 생성할 때의 끊김이 보이지 않도록 로딩 화면이 닫히기 전에 만든다.
-        if (!await loading.RunAsync() || !TryCreateTeam())
+        if (!await loading.RunAsync() || !TryCreateTeam() || !TryCreateDummies())
         {
             // 그 자리에서 다시 로드해도 대부분 실패하므로 Title 로 보낸다. Title 은 바로 돌아오지 않고 시작 버튼을 기다린다.
             // TODO: 팝업 관리 구조가 생기면 안내 창을 보여준 뒤 보낸다.
@@ -64,11 +78,32 @@ public class Battle : SceneInstance
                 return false;
             }
 
-            Team.AddMember(player);
+            PlayerTeam.AddMember(player);
         }
 
         // TODO: 스테이지 데이터가 생기면 스테이지의 시작 위치로 바꾼다.
-        Team.Deploy(entityRoot.position, entityRoot.rotation);
+        PlayerTeam.Deploy(entityRoot.position, entityRoot.rotation);
+        return true;
+    }
+
+    /// <summary>허수아비를 시작 위치 앞에 세운다. 시작 위치를 바라본다.</summary>
+    /// <returns>생성하지 못하면 false.</returns>
+    private bool TryCreateDummies()
+    {
+        string assetName = enemyAssetNames[0];
+        if (!Entity.TryPrepareEnemies(assetName, EnemyPoolCount))
+        {
+            return false;
+        }
+
+        Quaternion rotation = entityRoot.rotation * Quaternion.Euler(0.0f, 180.0f, 0.0f);
+        int count = dummyPositions.Length;
+        for (int i = 0; i < count; i++)
+        {
+            Enemy dummy = Entity.CreateBattleUnit<Enemy>(assetName, entityRoot.TransformPoint(dummyPositions[i]), rotation);
+            EnemyTeam.AddMember(dummy);
+        }
+
         return true;
     }
 
@@ -101,7 +136,9 @@ public class Battle : SceneInstance
 
         float deltaTime = Time.deltaTime * GameTime.GameSpeed;
 
-        Team.OnUpdate();
+        // 순서가 중요하다. 같은 프레임이면 플레이어의 입력과 행동을 적의 공격보다 먼저 처리한다.
+        PlayerTeam.OnUpdate(deltaTime);
+        EnemyTeam.OnUpdate(deltaTime);
         Entity.OnUpdate(deltaTime);
     }
 
@@ -124,17 +161,19 @@ public class Battle : SceneInstance
             return;
         }
 
-        float fixedDeltaTime = Time.fixedDeltaTime;
+        float fixedDeltaTime = Time.fixedDeltaTime * GameTime.GameSpeed;
 
-        Entity.OnFixedUpdate(fixedDeltaTime);
+        PlayerTeam.OnFixedUpdate(fixedDeltaTime);
+        EnemyTeam.OnFixedUpdate(fixedDeltaTime);
     }
 
     public override void Release()
     {
         CommandSystem.OnExitScene();
 
-        // 팀이 입력과 카메라 연결을 끊은 뒤에 유닛을 파괴한다.
-        Team.Release();
+        // 팀이 유닛을 Entitys 에 반납하므로 Entitys 를 마지막에 정리한다.
+        PlayerTeam.Release();
+        EnemyTeam.Release();
         Entity.Release();
 
         base.Release();
