@@ -90,21 +90,6 @@ public abstract class UnitStatus
         }
     }
 
-    public void SetKnockbackState(bool knockback)
-    {
-        if (statusAttributes.TrySetKnockbackState(knockback))
-        {
-            if (knockback)
-            {
-                IncreaseStunCount();
-            }
-            else
-            {
-                DecreaseStunCount();
-            }
-        }
-    }
-
     public void RemoveStatusInfluences(RemoveStatusInfluenceType type)
     {
         influenceInfo.RemoveStatusInfluences(type);

@@ -76,7 +76,8 @@ public class StatusInfluenceInfo
                     StatusInfluence preStatusInfluence = FindStatusInfluenceOrNull(data.statusInfluenceType, data.addStatusInfluenceType);
                     if (preStatusInfluence != null)
                     {
-                        preStatusInfluence.RemoveInfluence();
+                        preStatusInfluence.Replace(caster, data);
+                        return;
                     }
                 }
                 break;

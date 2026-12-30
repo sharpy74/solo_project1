@@ -32,6 +32,14 @@ public abstract class StatusInfluence
         }
     }
 
+    public virtual void Replace(WorldObject caster, AddStatusInfluenceData data)
+    {
+        Debug.Assert(data.addStatusInfluenceType == AddStatusInfluenceType.Unique);
+
+        OnEnd();
+        OnStart(owner, caster, data);
+    }
+
     public virtual void RemoveInfluence()
     {
         Duration = 0.0f;

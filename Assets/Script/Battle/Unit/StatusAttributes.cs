@@ -18,7 +18,6 @@ public class StatusAttributes
     public float HealMultiplier { get; private set; }
 
     public int StunCount { get; private set; }
-    public bool Knockback { get; private set; }
 
     public float MoveSpeed { get; private set; }
     public float RotateSpeed { get; private set; }
@@ -37,8 +36,6 @@ public class StatusAttributes
         CriticalDamage = stat.CriticalDamage;
 
         HealMultiplier = stat.HealMultiplier;
-
-        Knockback = false;
 
         MoveSpeed = stat.MoveSpeed;
         RotateSpeed = stat.Rotate;
@@ -95,16 +92,5 @@ public class StatusAttributes
     public void DecreaseStunCount()
     {
         --StunCount;
-    }
-
-    public bool TrySetKnockbackState(bool knockback)
-    {
-        if (Knockback == knockback)
-        {
-            return false;
-        }
-
-        Knockback = knockback;
-        return true;
     }
 }
