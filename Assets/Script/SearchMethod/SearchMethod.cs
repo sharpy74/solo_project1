@@ -86,6 +86,7 @@ public static class SearchMethodFuncs
         return result;
     }
 
+    /// <summary>범위 안의 대상을 모두 result 에 담는다. 콜라이더가 여러 개인 대상도 한 번만 담는다.</summary>
     public static void SearchWorldObjects(Vector3 position, LayerMask layer, float range, HashSet<int> ignoreInstanceID, List<WorldObject> result)
     {
         int count = Physics.OverlapSphereNonAlloc(position, range, colliders, layer);
@@ -106,6 +107,11 @@ public static class SearchMethodFuncs
             }
 
             if (ignoreInstanceID != null && ignoreInstanceID.Contains(worldObject.GetInstanceID()))
+            {
+                continue;
+            }
+
+            if (result.Contains(worldObject))
             {
                 continue;
             }
