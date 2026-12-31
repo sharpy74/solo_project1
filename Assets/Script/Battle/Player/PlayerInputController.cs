@@ -11,6 +11,7 @@ public class PlayerInputController
     private readonly InputAction moveAction;
     private readonly InputAction switchAction;
     private readonly InputAction attackAction;
+    private readonly InputAction skillAction;
 
     private Player player;
 
@@ -25,6 +26,7 @@ public class PlayerInputController
         moveAction = InputSystem.actions.FindAction("Player/Move", true);
         switchAction = InputSystem.actions.FindAction("Player/Switch", true);
         attackAction = InputSystem.actions.FindAction("Player/Attack", true);
+        skillAction = InputSystem.actions.FindAction("Player/Skill", true);
     }
 
     public void Connect(Player player)
@@ -32,10 +34,11 @@ public class PlayerInputController
         this.player = player;
     }
 
-    /// <summary>연결을 끊는다. 마지막 입력대로 계속 움직이지 않도록 이동을 멈춘다.</summary>
+    /// <summary>연결을 끊는다. 마지막 입력대로 계속 움직이거나 다음 공격을 하지 않도록 이동을 멈추고 기억한 입력을 버린다. 하던 공격은 이어진다.</summary>
     public void Disconnect()
     {
         player.SetMoveDirection(Vector3.zero, 0.0f);
+        player.ResetAttack();
         player = null;
     }
 
@@ -52,6 +55,10 @@ public class PlayerInputController
         if (!attackAction.IsPressed())
         {
             player.ReleaseAttack();
+        }
+        if (skillAction.WasPressedThisFrame())
+        {
+            player.PressSkill();
         }
     }
 }

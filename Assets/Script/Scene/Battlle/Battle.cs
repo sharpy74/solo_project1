@@ -59,6 +59,9 @@ public class Battle : SceneInstance
             return;
         }
 
+        HUDParameter hudParameter = new HUDParameter(PlayerTeam.CombatState, PlayerTeam.ActivePlayer.SkillCombo);
+        UIController.OpenOrNull<HUD, HUDParameter>(hudParameter);
+
         await loadingUI.WaitUntilFull();
         loadingUI.RequestClose();
 
@@ -69,6 +72,8 @@ public class Battle : SceneInstance
     /// <returns>하나라도 생성하지 못하면 false. 이미 만든 플레이어는 Release 에서 정리한다.</returns>
     private bool TryCreateTeam()
     {
+        PlayerTeam.Init(AssetCache.Instance.TryGetLoadedAsset<PartyCombatStat>(BattleSceneAssetLoader.PartyCombatStatName));
+
         int count = partyAssetNames.Length;
         for (int i = 0; i < count; i++)
         {

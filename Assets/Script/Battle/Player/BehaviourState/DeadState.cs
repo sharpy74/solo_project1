@@ -19,6 +19,7 @@ namespace PlayerState
         public override void OnStart()
         {
             player.ResetAttack();
+            player.ExitFieldIfReserved();
         }
 
         public override void OnUpdate(float deltaTime)
@@ -31,6 +32,7 @@ namespace PlayerState
 
         public override void OnEnd()
         {
+            Debug.Assert(false, "쓰러진 뒤에는 다른 상태로 바뀔 수 없습니다.");
         }
     }
 }

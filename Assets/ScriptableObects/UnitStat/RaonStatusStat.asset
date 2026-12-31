@@ -27,6 +27,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: cb49e8f91a5ed654b89d7a2582af7a62, type: 2}
   - {fileID: 11400000, guid: 0feb6898523f27d4eac6403d6b3906d8, type: 2}
   _heavyAttack: {fileID: 11400000, guid: 829bfb6bb5b42844abcade1c90eff8ff, type: 2}
+  _skill: {fileID: 11400000, guid: 48219455065d23247bc14bce05a5d8f7, type: 2}
   _heavyHoldTime: 0.25
   _comboKeepTime: 0.5
   _attackApproachSpeed: 8

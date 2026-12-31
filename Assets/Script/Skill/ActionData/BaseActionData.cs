@@ -29,6 +29,10 @@ public abstract class BaseActionData
 
     protected BattleUnit owner;
     private ActionResourceData resourceData;
+    private float damagePerResource;
+
+    // 마지막으로 실행할 때 쓴 자원. 액션이 끝난 뒤에 맞는 공격도 쓰므로 다음에 실행할 때까지 남긴다.
+    private int usedResource;
 
     private SearchMethod searchMethod;
     private readonly List<WorldObject> searchResult = new List<WorldObject>(8);
@@ -68,6 +72,9 @@ public abstract class BaseActionData
     /// <summary>대상을 찾는 거리.</summary>
     public float SearchRange { get; private set; }
 
+    /// <summary>한 명을 맞힐 때마다 오르는 파티 콤보.</summary>
+    public int ComboGain { get; private set; }
+
     public bool IsSelfExecuted { get; private set; }
     public string IconName { get; private set; }
     public BaseActionDataSO AfterActionSO { get; private set; }
@@ -83,6 +90,9 @@ public abstract class BaseActionData
 
         this.owner = owner;
         resourceData = new ActionResourceData(data);
+        damagePerResource = data.DamagePerResource;
+        usedResource = 0;
+        ComboGain = data.ComboGain;
 
         searchMethod = entitys.GetSearchMethod(data.SearchMethodType, data.SearchMethod);
         searchIgnoreCaster = data.SearchIgnoreCaster;
@@ -171,7 +181,7 @@ public abstract class BaseActionData
         isActionStarted = false;
         IsRunning = true;
 
-        owner.UseActionResource(resourceData);
+        usedResource = owner.UseActionResource(resourceData);
     }
 
     /// <summary>실행 중인 액션의 시간을 진행한다. 실행한 쪽이 매 프레임 부른다.</summary>
@@ -218,16 +228,19 @@ public abstract class BaseActionData
 
     /// <summary>대상을 때리고, 명중하면 명중한 대상에게만 거는 효과를 실행한다. 액션이 끝난 뒤에 맞는 공격은 그때까지 참조 카운트를 갖고 있어야 한다.</summary>
     /// <param name="attacker">실제로 때린 오브젝트. 근접 공격이면 시전자, 투사체면 투사체다. 넉백은 이 위치에서 멀어지는 쪽으로 민다.</param>
+    /// <param name="damageMultiplier">타격의 피해 계수. 여기에 쓴 자원만큼 늘어나는 피해를 곱한다.</param>
     /// <returns>명중했으면 true. 무적이거나 이미 죽었으면 false.</returns>
     public bool TryHit(WorldObject attacker, WorldObject target, float damageMultiplier)
     {
         StatusAttributes attributes = attacker.Status.StatusAttributes;
-        HitParameter hitParameter = new HitParameter(attributes.Atk, damageMultiplier, attributes.RollCriticalDamage());
+        float resourceMultiplier = 1.0f + damagePerResource * usedResource;
+        HitParameter hitParameter = new HitParameter(attributes.Atk, damageMultiplier * resourceMultiplier, attributes.RollCriticalDamage());
         if (!target.OnHit(ref hitParameter))
         {
             return false;
         }
 
+        owner.OnAttackHit(this);
         NotifyHit(attacker, target);
         return true;
     }

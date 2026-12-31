@@ -18,6 +18,7 @@ namespace PlayerState
 
         public override void OnStart()
         {
+            player.ExitFieldIfReserved();
         }
 
         public override void OnUpdate(float deltaTime)

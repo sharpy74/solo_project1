@@ -14,6 +14,9 @@ public abstract class BattleUnit : WorldObject
     // 넉백 속도가 1초에 줄어드는 비율.
     private const float KnockbackDamping = 5.0f;
 
+    // 옆에 설 자리를 찾는 순서. 바라보는 방향에서 돌린 각도(도)이고, 뒤쪽부터 찾는다.
+    private static readonly float[] placeAngles = { 180.0f, 135.0f, -135.0f, 90.0f, -90.0f };
+
     private static readonly RaycastHit[] moveHits = new RaycastHit[32];
 
     public abstract BattleUnitType Type { get; }
@@ -102,11 +105,18 @@ public abstract class BattleUnit : WorldObject
         return false;
     }
 
-    public virtual void UseActionResource(ActionResourceData data)
+    /// <returns>쓴 자원.</returns>
+    public virtual int UseActionResource(ActionResourceData data)
     {
         Debug.Assert(HasEnoughActionResource(data));
 
         ActionResource -= data.actionResource;
+        return data.actionResource;
+    }
+
+    /// <summary>이 유닛의 액션이 한 명에게 명중했다. 소환된 공격도 포함한다.</summary>
+    public virtual void OnAttackHit(BaseActionData action)
+    {
     }
 
     /// <summary>가진 액션의 쿨타임을 줄인다.</summary>
@@ -227,6 +237,9 @@ public abstract class BattleUnit : WorldObject
     /// <param name="displacement">이번에 이동할 거리와 방향.</param>
     public void Move(Vector3 displacement)
     {
+        // 숨은 Rigidbody 는 위치를 월드 원점으로 돌려주므로 이동을 계산할 수 없다.
+        Debug.Assert(gameObject.activeInHierarchy, "숨은 유닛은 움직일 수 없습니다.");
+
         displacement.y = 0.0f;
 
         Vector3 position = rigidBody.position;
@@ -313,6 +326,35 @@ public abstract class BattleUnit : WorldObject
         }
 
         return isBlocked;
+    }
+
+    /// <summary>같은 크기의 유닛이 겹치지 않고 설 수 있는 자리를 뒤쪽부터 찾는다. 모두 막혀 있으면 가장 멀리 떨어질 수 있는 자리를 쓴다.</summary>
+    /// <param name="distance">이 유닛에서 떨어질 거리(m).</param>
+    public Vector3 FindPlaceBehind(float distance)
+    {
+        Vector3 position = rigidBody.position;
+        Vector3 farthestPlace = position;
+        float farthestDistance = 0.0f;
+
+        int count = placeAngles.Length;
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 direction = Quaternion.AngleAxis(placeAngles[i], Vector3.up) * transform.forward;
+            bool isBlocked = TryFindBlock(position, direction, distance, out float moveDistance, out _);
+            Vector3 place = position + direction * moveDistance;
+            if (!isBlocked)
+            {
+                return place;
+            }
+
+            if (moveDistance > farthestDistance)
+            {
+                farthestDistance = moveDistance;
+                farthestPlace = place;
+            }
+        }
+
+        return farthestPlace;
     }
 
     /// <summary>겹친 물체에서 빠져나오는 방향을 구한다.</summary>

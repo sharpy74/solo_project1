@@ -15,8 +15,18 @@ MonoBehaviour:
   m_GroupName: Default Local Group
   m_GUID: b9bb5b78b67bff94eab33f6cc8f935d1
   m_SerializeEntries:
+  - m_GUID: 3d89a79bf568a6f4d92ba15e7dcd681c
+    m_Address: HUD
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 6ff510b368501c147a8af43408720cc4
     m_Address: Raon
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: d8468b92687f907459fc88ac53f7f92e
+    m_Address: PartyCombatStat
     m_ReadOnly: 0
     m_SerializedLabels: []
     FlaggedDuringContentUpdateRestriction: 0

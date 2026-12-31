@@ -26,6 +26,14 @@ public abstract class BaseActionDataSO : ScriptableObject
     [SerializeField] private int actionResource;
     public int ActionResource => actionResource;
 
+    [Tooltip("쓴 자원 1 마다 늘어나는 피해 비율. 0.04 면 자원 10 을 썼을 때 1.4배.")]
+    [SerializeField] private float damagePerResource;
+    public float DamagePerResource => damagePerResource;
+
+    [Tooltip("한 명을 맞힐 때마다 오르는 파티 콤보. 플레이어의 액션에만 쓴다.")]
+    [SerializeField] private int comboGain;
+    public int ComboGain => comboGain;
+
     [SerializeField] private ActionParameterSO[] actionParameters;
     public ActionParameterSO[] ActionParameters => actionParameters;
 

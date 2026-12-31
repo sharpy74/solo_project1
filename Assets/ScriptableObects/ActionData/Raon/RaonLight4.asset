@@ -23,6 +23,8 @@ MonoBehaviour:
   coolTime: 0
   actionResourceType: 0
   actionResource: 0
+  damagePerResource: 0
+  comboGain: 1
   actionParameters:
   - {fileID: 11400000, guid: 2b6f41ef9588a90469f4eaa96e5c0078, type: 2}
   runDelay: 0

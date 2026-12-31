@@ -18,8 +18,13 @@ public readonly struct BattleLoadParameter
 
 public class BattleSceneAssetLoader : SceneAssetLoader
 {
+    public const string PartyCombatStatName = "PartyCombatStat";
+
     public BattleSceneAssetLoader(in BattleLoadParameter parameter)
     {
+        requests.Add(AssetRequest.Address<PartyCombatStat>(PartyCombatStatName));
+        requests.Add(AssetRequest.Address<GameObject>(nameof(HUD)));
+
         AddPrefabs(parameter.partyAssetNames);
         AddPrefabs(parameter.enemyAssetNames);
     }

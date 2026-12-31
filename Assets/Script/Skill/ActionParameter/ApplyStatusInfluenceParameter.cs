@@ -21,16 +21,23 @@ public class ApplyStatusInfluenceParameter : ActionParameter
 
     protected override void OnStart(BaseActionData action)
     {
-        if (applyTarget != StatusApplyTarget.SearchResult)
+        switch (applyTarget)
         {
-            return;
-        }
-
-        IReadOnlyList<WorldObject> targets = action.Targets;
-        int loopCount = targets.Count;
-        for (int i = 0; i < loopCount; i++)
-        {
-            targets[i].Status.ApplyStatusInfluence(action.Caster, addStatusInfluenceData);
+            case StatusApplyTarget.SearchResult:
+                {
+                    IReadOnlyList<WorldObject> targets = action.Targets;
+                    int loopCount = targets.Count;
+                    for (int i = 0; i < loopCount; i++)
+                    {
+                        targets[i].Status.ApplyStatusInfluence(action.Caster, addStatusInfluenceData);
+                    }
+                }
+                break;
+            case StatusApplyTarget.Caster:
+                {
+                    action.Caster.Status.ApplyStatusInfluence(action.Caster, addStatusInfluenceData);
+                }
+                break;
         }
     }
 

@@ -3,6 +3,19 @@ using UnityEngine;
 
 public class Player : BattleUnit
 {
+    /// <summary>전장에 있는지. 게임 오브젝트를 켜고 끄는 것과 함께 바꾼다.</summary>
+    private enum FieldState
+    {
+        /// <summary>전장에 있다.</summary>
+        OnField,
+
+        /// <summary>교대했지만 하던 동작이 남아 전장에 있다. 끝나면 퇴장한다.</summary>
+        Leaving,
+
+        /// <summary>퇴장해 대기한다. 파괴하지 않고 숨겨 둔다.</summary>
+        OffField,
+    }
+
     [SerializeField] private PlayerStatusStat _stat;
 
     // Animator 의 Speed 는 0~1 비율이 아니라 실제 속도(m/s)다. 블렌드 트리의 임계값이 클립의 실제 속도로 되어 있다.
@@ -18,10 +31,22 @@ public class Player : BattleUnit
 
     public bool HasMoveInput => moveIntensity > float.Epsilon;
 
-    /// <summary>전장에 나와 있는지. 교대로 퇴장한 플레이어는 파괴하지 않고 숨겨 둔다.</summary>
-    public bool IsOnField => gameObject.activeSelf;
+    // 켜진 채로 만들어지고, 팀에 등록될 때 퇴장한다.
+    private FieldState fieldState = FieldState.OnField;
+
+    /// <summary>전장에 나와 있는지. 퇴장할 예정이어도 하던 동작을 하는 동안은 true 다.</summary>
+    public bool IsOnField => fieldState != FieldState.OffField;
+
+    // 하던 동작이 없어 퇴장할 수 있는지. 공격, 스턴, 넉백 중이면 끝날 때까지 기다린다.
+    private bool CanExitField => BehaviourController.CurrentUnitState == UnitState.Idle || BehaviourController.CurrentUnitState == UnitState.Dead;
 
     private PlayerAttack attack;
+
+    // 파티가 함께 쓴다. 팀에 등록될 때 받는다.
+    private PartyCombatState combatState;
+
+    /// <summary>스킬을 쓰는 데 필요한 최소 콤보.</summary>
+    public int SkillCombo => _stat.Skill.ActionResource;
 
     /// <summary>지정한 공격 대상. 죽거나 멀어지면 다음 공격에서 새로 찾는다. 대상이 없으면 null 이다(의도된 상태).</summary>
     public WorldObject AttackTarget { get; private set; }
@@ -54,13 +79,7 @@ public class Player : BattleUnit
     {
         base.OnUpdate(deltaTime);
 
-        if (!IsOnField)
-        {
-            // 대기 중에도 상태이상 시간과 쿨타임은 흐른다. 이동과 애니메이션은 갱신하지 않는다.
-            UpdateActionDatas(deltaTime);
-            return;
-        }
-
+        // 퇴장한 팀원도 갱신한다. 대기 상태이므로 상태이상 시간과 쿨타임만 흐른다.
         BehaviourController.OnUpdate(deltaTime);
         UpdateCurrentAction(deltaTime);
     }
@@ -68,11 +87,6 @@ public class Player : BattleUnit
     public override void OnFixedUpdate(float fixedDeltaTime)
     {
         base.OnFixedUpdate(fixedDeltaTime);
-
-        if (!IsOnField)
-        {
-            return;
-        }
 
         BehaviourController.OnFixedUpdate(fixedDeltaTime);
     }
@@ -83,23 +97,59 @@ public class Player : BattleUnit
         attack.UpdateCoolTime(deltaTime, Status.GetHaste());
     }
 
+    /// <summary>파티의 전투 상태를 연결한다. 전투를 시작하기 전에 한 번 부른다.</summary>
+    public void JoinParty(PartyCombatState combatState)
+    {
+        Debug.Assert(combatState != null);
+        this.combatState = combatState;
+    }
+
     /// <summary>지정한 위치로 전장에 나온다.</summary>
     public void EnterField(Vector3 position, Quaternion rotation)
     {
+        Debug.Assert(!IsOnField, "이미 전장에 있습니다.");
+
         transform.SetPositionAndRotation(position, rotation);
+        fieldState = FieldState.OnField;
         gameObject.SetActive(true);
     }
 
-    /// <summary>전장에서 퇴장해 대기한다. 하던 공격은 멈추고, 체력과 상태이상은 그대로 유지된다.</summary>
+    /// <summary>전장에서 퇴장해 대기한다. 체력과 상태이상은 그대로 유지된다. 대기 상태이거나 쓰러졌을 때만 부른다.</summary>
     public void ExitField()
     {
-        ResetAttack();
-        if (IsActing)
+        Debug.Assert(CanExitField, "하던 동작이 끝난 뒤에 퇴장해야 합니다.");
+
+        fieldState = FieldState.OffField;
+        gameObject.SetActive(false);
+    }
+
+    /// <summary>퇴장시킨다. 하던 동작이 있으면 예약해 두고, 대기 상태가 되거나 쓰러질 때 퇴장한다.</summary>
+    public void RequestExitField()
+    {
+        if (CanExitField)
         {
-            BehaviourController.SetBehaviourState(UnitState.Idle);
+            ExitField();
+            return;
         }
 
-        gameObject.SetActive(false);
+        fieldState = FieldState.Leaving;
+    }
+
+    /// <summary>예약한 퇴장을 취소한다. 퇴장하기 전에 다시 조작하게 되었을 때 부른다.</summary>
+    public void CancelExitField()
+    {
+        Debug.Assert(fieldState == FieldState.Leaving, "퇴장을 예약한 팀원이 아닙니다.");
+
+        fieldState = FieldState.OnField;
+    }
+
+    /// <summary>예약되어 있으면 퇴장한다. 퇴장할 수 있는 상태가 시작될 때 그 상태가 부른다.</summary>
+    public void ExitFieldIfReserved()
+    {
+        if (fieldState == FieldState.Leaving)
+        {
+            ExitField();
+        }
     }
 
     public void SetMoveDirection(Vector3 direction, float intensity)
@@ -145,6 +195,15 @@ public class Player : BattleUnit
         attack.ReleaseHold();
     }
 
+    /// <summary>스킬 키를 눌렀다. 공격 중이면 기억했다가 이어갈 수 있을 때 쓴다.</summary>
+    public void PressSkill()
+    {
+        if (CanAct())
+        {
+            attack.PressSkill();
+        }
+    }
+
     public void UpdateAttack(float deltaTime)
     {
         attack.OnUpdate(deltaTime);
@@ -175,14 +234,40 @@ public class Player : BattleUnit
             return false;
         }
 
-        SelectAttackTarget(attackAction);
-        attackDirection = transform.forward;
-        BeginAction(attackAction);
+        BeginAttack(attackAction, FindAttackTargetOrNull(attackAction));
         return true;
     }
 
-    /// <summary>지정한 대상이 살아 있고 탐색 거리 안에 있으면 그대로 쓰고, 아니면 가장 가까운 적을 새로 지정한다.</summary>
-    private void SelectAttackTarget(BaseActionData attackAction)
+    /// <summary>콤보가 충분하고 탐색 거리 안에 대상이 있으면 스킬을 시작한다. 하던 공격은 끊는다.</summary>
+    /// <returns>조건이 안 되면 false. 콤보를 쓰지 않고, 하던 공격은 지정한 대상 그대로 계속한다.</returns>
+    public bool TrySkill(BaseActionData skill)
+    {
+        if (!skill.IsExecuteAble())
+        {
+            return false;
+        }
+
+        WorldObject target = FindAttackTargetOrNull(skill);
+        if (target == null)
+        {
+            return false;
+        }
+
+        BeginAttack(skill, target);
+        return true;
+    }
+
+    /// <param name="target">공격할 대상. 없으면 null 이고 제자리에서 공격한다(의도된 상태).</param>
+    private void BeginAttack(BaseActionData attackAction, WorldObject target)
+    {
+        AttackTarget = target;
+        attackDirection = transform.forward;
+        BeginAction(attackAction);
+    }
+
+    /// <summary>지정한 대상이 살아 있고 탐색 거리 안에 있으면 그대로 쓰고, 아니면 가장 가까운 적을 찾는다.</summary>
+    /// <returns>탐색 거리 안에 적이 없으면 null.</returns>
+    private WorldObject FindAttackTargetOrNull(BaseActionData attackAction)
     {
         if (AttackTarget != null && AttackTarget.IsAlive())
         {
@@ -190,11 +275,11 @@ public class Player : BattleUnit
             if ((AttackTarget.transform.position - transform.position).sqrMagnitude <= range * range)
             {
                 attackAction.SetTarget(AttackTarget);
-                return;
+                return AttackTarget;
             }
         }
 
-        AttackTarget = attackAction.SearchActionTarget() ? attackAction.Targets[0] : null;
+        return attackAction.SearchActionTarget() ? attackAction.Targets[0] : null;
     }
 
     /// <summary>판정이 끝날 때까지 대상을 바라보며 빠르게 붙는다. 대상이 없으면 제자리에 선다.</summary>
@@ -231,6 +316,48 @@ public class Player : BattleUnit
     public void RunLocomotionAnimation()
     {
         RunAnimation(LocomotionStateName);
+    }
+    #endregion
+
+    #region Combo
+    public override bool HasEnoughActionResource(ActionResourceData data)
+    {
+        if (data.resourceType == ActionResourceType.Combo)
+        {
+            return combatState.Combo >= data.actionResource;
+        }
+
+        return base.HasEnoughActionResource(data);
+    }
+
+    public override int UseActionResource(ActionResourceData data)
+    {
+        if (data.resourceType == ActionResourceType.Combo)
+        {
+            Debug.Assert(HasEnoughActionResource(data));
+            return combatState.ConsumeCombo();
+        }
+
+        return base.UseActionResource(data);
+    }
+
+    public override void OnAttackHit(BaseActionData action)
+    {
+        if (action.ComboGain > 0)
+        {
+            combatState.AddCombo(action.ComboGain);
+        }
+    }
+
+    public override bool OnHit(ref HitParameter hitParameter)
+    {
+        if (!base.OnHit(ref hitParameter))
+        {
+            return false;
+        }
+
+        combatState.ReduceComboByHit();
+        return true;
     }
     #endregion
 
